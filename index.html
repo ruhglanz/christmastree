@@ -56,13 +56,14 @@
     left:50%;bottom:max(2.5vh,20px);
     transform:translateX(-50%);
     width:max-content;max-width:90vw;
-    font-size:clamp(11px,1.3vw,15px);
-    letter-spacing:.12em;
+    font-size:clamp(13px,1.4vw,16px);
+    font-style:italic;
+    letter-spacing:.08em;
     color:#9FBEDF;
     text-shadow:0 0 10px rgba(120,180,235,.35);
     white-space:nowrap;
     opacity:0;
-    transition:opacity .25s ease;
+    transition:opacity .8s ease;
   }
   #replay{
     position:fixed;
@@ -84,11 +85,64 @@
     transform:rotate(-40deg) scale(1.06);
   }
   #replay:active{transform:scale(.93)}
+  
+  #music-toggle {
+    position: fixed;
+    right: 74px;              
+    bottom: 20px;
+    width: 42px; height: 42px;
+    border-radius: 50%;
+    border: 1px solid rgba(140,190,245,.18);
+    background: rgba(9,22,44,.5);
+    color: #8FB3D8;
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background .25s, color .25s, border-color .25s, box-shadow .35s, transform .25s;
+  }
+  #music-toggle:hover {
+    background: rgba(22,44,82,.72);
+    color: #D6E8FA;
+    border-color: rgba(140,190,245,.4);
+  }
+  #music-toggle:active { transform: scale(.93); }
+  #music-toggle .note { display: block; transform: translateY(-1px); }
+  #music-toggle .slash {
+    position: absolute;
+    width: 56%; height: 1.4px;
+    background: currentColor;
+    transform: rotate(-45deg);
+    border-radius: 1px;
+    opacity: .9;
+    pointer-events: none;
+  }
+  #music-toggle[aria-pressed="true"] .slash { opacity: 0; }
+  #music-toggle[aria-pressed="true"] {
+    color: #CFE3F7;
+    border-color: rgba(140,190,245,.42);
+    box-shadow: 0 0 14px rgba(120,185,240,.28);
+  }
+  #music-toggle.hint { animation: musicHint 2.4s ease-in-out infinite; }
+  @keyframes musicHint {
+    0%, 100% { box-shadow: 0 0 0 rgba(120,185,240,0); }
+    50%      { box-shadow: 0 0 18px rgba(120,185,240,.38); }
+  }
+
   @media (max-width:600px){
     #intro{width:90%;}
     #intro h1{font-size:clamp(22px,6vw,29px);letter-spacing:.055em;line-height:1.35;}
     #intro p{font-size:clamp(12px,3.6vw,15px);letter-spacing:.08em;line-height:1.6;}
     #replay{right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:48px;height:48px;}
+    #music-toggle {
+      right: calc(max(14px, env(safe-area-inset-right)) + 60px);
+      bottom: max(14px, env(safe-area-inset-bottom));
+      width: 48px; height: 48px;
+      font-size: 19px;
+    }
   }
 </style>
 </head>
@@ -100,9 +154,19 @@
       <p>Beneath the equatorial stars</p>
     </div>
     <div id="greeting">Merry Christmas</div>
-    <div id="gift-hint" role="status" aria-live="polite"></div>
+    <div id="gift-hint" role="status" aria-live="polite">Click the gift boxes for a surprise ✨</div>
   </div>
+  
   <button id="replay" aria-label="Replay">↻</button>
+  
+  <audio id="bgm" loop preload="metadata">
+    <source src="music.mp3" type="audio/mpeg">
+  </audio>
+  
+  <button id="music-toggle" aria-label="Toggle background music" aria-pressed="false" title="Music">
+    <span class="note">♪</span><span class="slash"></span>
+  </button>
+
 <script>
 (() => {
 'use strict';
@@ -190,7 +254,38 @@ function getSprite(rgb) {
   spriteCache.set(key, c);
   return c;
 }
-// ★★★ 改进：去掉星形，做成实心球面 ★★★
+
+// 爱心彩灯专用精灵
+function getHeartSprite(rgb) {
+  const key = 'heart_' + rgb.join(',');
+  let s = spriteCache.get(key);
+  if (s) return s;
+  const S = 32;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(S/2, S/2, 0, S/2, S/2, S/2);
+  grd.addColorStop(0.00, `rgba(${key.split('_')[1]},0.8)`);
+  grd.addColorStop(1.00, `rgba(${key.split('_')[1]},0.0)`);
+  g.fillStyle = grd;
+  g.fillRect(0, 0, S, S);
+  g.translate(S/2, S/2);
+  g.scale(S/36, S/36);
+  g.beginPath();
+  g.moveTo(0, 4);
+  g.bezierCurveTo(-12, -8, -14, -16, 0, -10);
+  g.bezierCurveTo(14, -16, 12, -8, 0, 4);
+  g.closePath();
+  g.fillStyle = `rgb(${rgb.join(',')})`;
+  g.fill();
+  g.beginPath();
+  g.arc(-4, -6, 2, 0, Math.PI * 2);
+  g.fillStyle = '#FFFFFF';
+  g.fill();
+  spriteCache.set(key, c);
+  return c;
+}
+
 function getSoccerSprite(dark) {
   const key = dark ? 'dark' : 'light';
   let c = soccerSpriteCache.get(key);
@@ -219,6 +314,7 @@ function getSoccerSprite(dark) {
   soccerSpriteCache.set(key, c);
   return c;
 }
+
 /* ============================================================
    尺寸 / 背景 / 环境光
    ============================================================ */
@@ -258,7 +354,6 @@ function resize() {
   glowBlue   = makeGlow('35, 65, 140', 0.42);
   glowViolet = makeGlow('75, 45, 135', 0.28);
   bgStars = [];
-  // ★ 性能：星星密度从 2200 降到 4000
   const starCount = Math.floor((W * H) / 4000);
   for (let i = 0; i < starCount; i++) {
     const hx = Math.random() * W, hy = Math.random() * H;
@@ -269,14 +364,12 @@ function resize() {
       speed: Math.random() * 2 + 0.5,
       phase: Math.random() * Math.PI * 2,
       color: Math.random() < 0.25 ? '#BBD5FF' : '#FFFFFF',
-      // ★ 性能：十字星比例 0.15 → 0.08
       isCross: Math.random() < 0.08
     });
   }
   bokeh = [];
   const bokehCols = ['150,200,255','255,225,175','200,175,255','160,240,220'];
   const bokehSprites = bokehCols.map(c => makeGlow(c, 0.5));
-  // ★ 性能：bokeh 14 → 10
   for (let i = 0; i < 10; i++) {
     bokeh.push({
       x: Math.random() * W,
@@ -290,7 +383,7 @@ function resize() {
   initPaperTexture();
 }
 /* ============================================================
-   粒子池 (圣诞树 & 足球)
+   粒子池
    ============================================================ */
 const N = 4200;
 const TREE_H     = 420;
@@ -318,8 +411,11 @@ function initParticles() {
     else               role = 'dust';
     const q = Math.random();
     let color;
+    let isHeart = false;
+
     if (role === 'light') {
       color = LIGHT_COLORS[(Math.random() * LIGHT_COLORS.length) | 0];
+      if (Math.random() < 0.4) isHeart = true;
     } else if (role === 'rim') {
       color = q < 0.55 ? PAL.gold : (q < 0.86 ? PAL.ice : PAL.white);
     } else if (role === 'tip') {
@@ -335,7 +431,8 @@ function initParticles() {
     }
     particles.push({
       role,
-      sprite: getSprite(color),
+      sprite: isHeart ? getHeartSprite(color) : getSprite(color),
+      isHeart,
       x: 0, y: 0, z: 0,
       sx: 0, sy: 0, sz: 0,
       tx: 0, ty: 0, tz: 0,
@@ -362,6 +459,153 @@ function initParticles() {
     });
   }
 }
+
+// ==========================================
+// 姜饼人粒子系统 (重写：增加五官、从下到上)
+// ==========================================
+const gingerParticles = [];
+function initGingerParticles() {
+  gingerParticles.length = 0;
+  const CW = 100, CH = 120;
+  const c = document.createElement('canvas');
+  c.width = CW; c.height = CH;
+  const g = c.getContext('2d');
+  
+  g.translate(CW/2, CH/2); // 中心点 50, 60
+  
+  // 棕色身体和四肢
+  g.lineWidth = 22; 
+  g.strokeStyle = '#dc965a'; 
+  g.lineCap = 'round'; 
+  g.lineJoin = 'round';
+  g.beginPath();
+  g.moveTo(0, -10); g.lineTo(0, 25); // 身体
+  g.moveTo(0, 0); g.lineTo(-20, 15); // 左臂
+  g.moveTo(0, 0); g.lineTo(20, 15);  // 右臂
+  g.moveTo(0, 25); g.lineTo(-15, 50); // 左腿
+  g.moveTo(0, 25); g.lineTo(15, 50);  // 右腿
+  g.stroke();
+  
+  // 头
+  g.beginPath(); g.arc(0, -30, 18, 0, Math.PI*2); g.fill();
+  
+  // 眼睛
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.arc(-7, -35, 3, 0, Math.PI*2); g.fill();
+  g.beginPath(); g.arc(7, -35, 3, 0, Math.PI*2); g.fill();
+  
+  // 微笑
+  g.strokeStyle = '#ffffff'; g.lineWidth = 2.5;
+  g.beginPath(); g.arc(0, -28, 5, 0.1*Math.PI, 0.9*Math.PI); g.stroke();
+  
+  // 纽扣
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.arc(0, 0, 3, 0, Math.PI*2); g.fill();
+  g.beginPath(); g.arc(0, 12, 3, 0, Math.PI*2); g.fill();
+
+  const data = g.getImageData(0, 0, CW, CH).data;
+  const points = [];
+  // 密集采样，步长为 2
+  for (let y = 0; y < CH; y += 2) {
+    for (let x = 0; x < CW; x += 2) {
+      const i = (y * CW + x) * 4;
+      if (data[i + 3] > 100) {
+        // 通过 RGB 区分白色(255)和棕色(220)
+        const isWhite = (data[i] > 240);
+        points.push({ x: x - CW/2, y: y - CH/2, isWhite });
+      }
+    }
+  }
+  
+  const colorBrown = [220, 150, 90];
+  const colorWhite = [255, 255, 255];
+
+  for (const pt of points) {
+    let isArm = false;
+    let isLeg = false;
+    if (pt.y > -10 && pt.y < 15 && (pt.x < -5 || pt.x > 5)) isArm = true;
+    if (pt.y > 20) isLeg = true;
+
+    gingerParticles.push({
+      baseX: pt.x,
+      baseY: pt.y,
+      baseZ: -20 + (Math.random() - 0.5) * 20,
+      isArm,
+      isLeg,
+      sprite: getSprite(pt.isWhite ? colorWhite : colorBrown),
+      size: 0.8 + Math.random() * 0.8,
+      alpha: 0.7 + Math.random() * 0.3,
+      phase: Math.random() * Math.PI * 2,
+      sx: 0, sy: 0
+    });
+  }
+}
+
+// ==========================================
+// 礼物盒粒子系统 (重写：高密度、从下到上)
+// ==========================================
+const giftParticles = [];
+function initGiftParticles() {
+  giftParticles.length = 0;
+  const GIFT_COLS = {
+    mint : [166, 211, 239], pink : [206, 189, 230],
+    cream: [226, 207, 166], lilac: [188, 185, 231],
+    blue : [176, 216, 250]
+  };
+  const hues = ['mint', 'lilac', 'blue', 'cream'];
+
+  for (let gi = 0; gi < 4; gi++) {
+    const pts = [];
+    const R = 30; 
+    const W = R * 2.0, H = R * 1.66;
+    const lidH = H * 0.175;
+    const bodyH = H * 0.86;
+    
+    const cBase = GIFT_COLS[hues[gi]];
+    const cWhite = [255, 255, 255];
+
+    // 1. 盒身网格采样（密度极高）
+    for (let y = -bodyH/2; y <= bodyH/2; y+=2.5) {
+      for (let x = -W/2; x <= W/2; x+=2.5) {
+        let c = cBase;
+        // 丝带部分变白
+        if (Math.abs(x) < W*0.1 || Math.abs(y) < bodyH*0.1) c = cWhite;
+        pts.push({ type: 'body', baseX: x, baseY: y, color: c, size: 0.6 + Math.random()*0.4 });
+      }
+    }
+
+    // 2. 盒盖网格采样
+    for (let y = -bodyH/2 - lidH; y <= -bodyH/2; y+=2.5) {
+      for (let x = -W/2; x <= W/2; x+=2.5) {
+        let c = cBase;
+        if (Math.abs(x) < W*0.1) c = cWhite;
+        pts.push({ type: 'lid', baseX: x, baseY: y, color: c, size: 0.6 + Math.random()*0.4 });
+      }
+    }
+    
+    // 3. 蝴蝶结
+    for (let i = 0; i < 80; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const r = Math.random() * R * 0.5;
+      pts.push({
+        type: 'lid', 
+        baseX: Math.cos(angle) * r, 
+        baseY: -bodyH/2 - lidH - Math.sin(angle) * r * 0.5,
+        color: cWhite, 
+        size: 0.7
+      });
+    }
+
+    for (const p of pts) {
+      p.sprite = getSprite(p.color);
+      p.dx = (Math.random() - 0.5) * 120; // 随机初始散落位置
+      p.dy = (Math.random() - 0.5) * 120;
+      p.phase = Math.random() * Math.PI * 2;
+    }
+    giftParticles.push(pts);
+  }
+}
+
 let soccerMix = 0;
 let driftT = 0;
 let ornamentReveal = 0;
@@ -453,7 +697,6 @@ function computeTreeTargets() {
   }
 }
 
-/* ★★★ 改进：标准足球 12 个五边形 ★★★ */
 function computeSoccerTargets() {
   const count = particles.length;
   const radius = 142;
@@ -570,7 +813,6 @@ function ballPose(kind, t) {
 }
 let lastBallPose = ballPose('FORM', 0);
 
-/* ★★★ 改进：简化序列，去掉停顿 ★★★ */
 const SEQ = [
   ['INTRO',         2.20],
   ['SOCCER_FORM',   0.80],
@@ -654,7 +896,6 @@ function enterPhase(name) {
         const dx = p.x - pose.x, dy = p.y - pose.y, dz = p.z - pose.z + 60;
         const len = Math.hypot(dx, dy, dz) || 1;
         p.bx = dx / len; p.by = dy / len; p.bz = dz / len;
-        // Let the ball clearly burst into a wider cloud of stars before they gather into the tree.
         p.burstDistance = 120 + Math.random() * 260;
       }
     }
@@ -673,6 +914,12 @@ function enterPhase(name) {
     else if (name === 'TREE_HOLD') {
       decorT = 0; ringReveal = 0;
       garlandAlpha = 1; garlandGrow = 0; ornamentReveal = 0;
+      
+      // 重置姜饼人的起始位置
+      for (const p of gingerParticles) {
+        p.sx = (Math.random() - 0.5) * 800 * unit;
+        p.sy = (Math.random() - 0.5) * 800 * unit;
+      }
     }
     else if (name === 'DISSOLVE') {
       for (const p of particles) {
@@ -707,13 +954,11 @@ function placeBall(p, pose, k, swirl) {
   p.x = lerp(p.sx, pose.x + lx * pose.s, k);
   p.y = lerp(p.sy, pose.y + p.ty * pose.s, k);
   p.z = lerp(p.sz, pose.z + lz * pose.s, k);
-  // ★ 记录旋转后的球面法线，用于光照
   p.ballNx = lx / 142;
   p.ballNy = p.ty / 142;
   p.ballNz = lz / 142;
 }
 function updateParticles(dt, prog) {
-  // ★★★ 关键修复：足球阶段 soccerMix 必须从 0 渐变到 1 ★★★
   if (phase === 'SOCCER_FORM') {
     soccerMix = easeInOutCubic(prog);
   } else if (phase === 'SOCCER_BURST') {
@@ -872,7 +1117,6 @@ const fwParts = [];
 const rockets = [];
 let fwTimer = 0;
 function spawnSpark(x, y, vx, vy, col, life, size, grav, drag) {
-  // ★ 性能：上限从 3000 降到 1200
   if (fwParts.length > 1200) return;
   fwParts.push({
     x, y, px: x, py: y,
@@ -935,7 +1179,6 @@ function updateFireworks(dt) {
   if (enabled) {
     fwTimer -= dt;
     if (fwTimer <= 0) {
-      // ★ 性能：间隔拉长
       fwTimer = 0.42 + Math.random() * 0.55;
       const side = Math.random() < 0.5 ? -1 : 1;
       const x = cx + side * W * (0.16 + Math.random() * 0.34);
@@ -997,7 +1240,6 @@ function buildGarlands() {
   garHeads.length = 0;
   if (garlandAlpha < 0.015 || !W) return;
   let rot = rotY;
-  // ★ 性能：段数 150 → 110
   const SEG = 110;
   for (let gi = 0; gi < GARLAND_SPECS.length; gi++) {
     const g = GARLAND_SPECS[gi];
@@ -1075,7 +1317,7 @@ function updateGarlands(dt) {
   buildGarlands();
 }
 /* ============================================================
-   "Be Happy Every Day" 祝福文字
+   祝福文字
    ============================================================ */
 const TEXT_WORDS = ['Be', 'Happy', 'Every', 'Day'];
 let textWords = null;
@@ -1391,7 +1633,6 @@ function drawFireworks() {
   ctx.globalAlpha = 1;
 }
 
-/* ★★★ 改进：足球阶段分两遍绘制，暗区用 source-over 形成真黑面 ★★★ */
 const BALL_LIGHT = [-0.35, -0.55, 0.76];
 
 function drawParticles() {
@@ -1410,7 +1651,6 @@ function drawParticles() {
                       phase === 'SOCCER_IMPACT' || phase === 'SOCCER_BURST';
   const mix = isBallPhase ? soccerMix : 0;
 
-  // ---- 第一遍：亮区 + 所有非足球粒子（lighter） ----
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
@@ -1431,6 +1671,7 @@ function drawParticles() {
       const tw = 0.18 + 0.82 * Math.pow(Math.sin(time * p.twSpeed + p.twPhase), 2);
       a = depthA * p.baseAlpha * tw * p.alphaMul;
       sz = p.size * pp.scale * unit * (p.role === 'tip' ? 2.1 : 1.75);
+      if (p.isHeart) sz *= 1.15; 
     } else if (p.role === 'dust') {
       const tw = 0.5 + 0.5 * Math.sin(time * p.twSpeed + p.twPhase);
       a = depthA * p.baseAlpha * 0.55 * (0.35 + 0.65 * tw) * p.alphaMul;
@@ -1450,7 +1691,6 @@ function drawParticles() {
       sz *= TREE_POINT_SCALE * (phase === 'TREE_FORM' ? (p.growthScale || 1) : 1);
     }
 
-    // ★ 足球光照
     if (mix > 0) {
       const dot = (p.ballNx || 0) * BALL_LIGHT[0] + (p.ballNy || 0) * BALL_LIGHT[1] + (p.ballNz || 0) * BALL_LIGHT[2];
       a *= lerp(1, 0.34 + 0.66 * Math.max(0, dot), mix);
@@ -1458,20 +1698,17 @@ function drawParticles() {
     if (p.shellMul && p.shellMul !== 1) a *= p.shellMul;
     if (a < 0.015) continue;
 
-    // 底层星星：暗区快速淡出
     const baseW = p.soccerDark ? (1 - mix) * (1 - mix) : (1 - mix);
     if (baseW > 0.002) {
       ctx.globalAlpha = Math.min(1, a * baseW);
       ctx.drawImage(p.sprite, sx - sz, sy - sz, sz * 2, sz * 2);
     }
-    // 亮区足球贴图
     if (!p.soccerDark && mix > 0.002) {
       ctx.globalAlpha = Math.min(1, a * mix);
       ctx.drawImage(p.soccerSprite, sx - sz, sy - sz, sz * 2, sz * 2);
     }
   }
 
-  // ---- 第二遍：暗区五边形（source-over 形成真黑面） ----
   if (mix > 0.01) {
     ctx.globalCompositeOperation = 'source-over';
     for (let i = 0; i < particles.length; i++) {
@@ -1497,7 +1734,66 @@ function drawParticles() {
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'lighter';
 }
-/* --- 树顶星星（去掉 shadowBlur，用双层模拟光晕） --- */
+
+// 绘制姜饼人（从下往上生长）
+function drawGingerParticles() {
+  if (giftAlpha <= 0.01) return;
+  ctx.globalCompositeOperation = 'lighter';
+  
+  const baseY = TREE_TOP_Y + TREE_H + 20;
+  const leftX = -Math.min(200, W / unit * 0.25);
+  const rightX = Math.min(200, W / unit * 0.25);
+  
+  // 找到所有粒子的最高和最低点，用于计算生长延迟
+  let minY = 9999, maxY = -9999;
+  for (const p of gingerParticles) {
+    if (p.baseY < minY) minY = p.baseY;
+    if (p.baseY > maxY) maxY = p.baseY;
+  }
+  const rangeY = maxY - minY;
+
+  const drawSingleGinger = (centerX, flip, dancePhaseOffset) => {
+    for (const p of gingerParticles) {
+      let wx = centerX + p.baseX * (flip ? -1 : 1);
+      let wy = baseY + p.baseY; 
+      
+      const danceT = time * 5 + p.phase + dancePhaseOffset;
+      const bounce = Math.sin(time * 5 + dancePhaseOffset) * 3;
+      
+      if (p.isArm) {
+        wx += Math.sin(danceT) * 5 * (flip ? -1 : 1);
+        wy += Math.cos(danceT) * 4;
+      } else if (p.isLeg) {
+        wx += Math.sin(danceT + Math.PI) * 4 * (flip ? -1 : 1);
+      } else {
+        wy += bounce;
+      }
+      
+      const pj = projectPoint(wx, wy, p.baseZ, 0); 
+      
+      // 计算生长延迟：0 是脚底，1 是头顶
+      const normY = 1 - (p.baseY - minY) / rangeY;
+      const delay = normY * 0.7;
+      const localEase = easeOutCubic(clamp01((giftAlpha - delay) / 0.3));
+      
+      const sx = lerp(p.sx, pj.sx, localEase);
+      const sy = lerp(p.sy, pj.sy, localEase);
+      const sz = p.size * pj.scale * unit * 1.5;
+      
+      if (sx < -50 || sx > W + 50 || sy < -50 || sy > H + 50) continue;
+      
+      // 透明度也跟随生长进度
+      ctx.globalAlpha = localEase * p.alpha;
+      ctx.drawImage(p.sprite, sx - sz, sy - sz, sz * 2, sz * 2);
+    }
+  };
+  
+  drawSingleGinger(leftX, false, 0);
+  drawSingleGinger(rightX, true, Math.PI);
+  
+  ctx.globalAlpha = 1;
+}
+
 function drawTopStar() {
   if (starAlpha <= 0.01) return;
   let currentRot = rotY;
@@ -1525,7 +1821,6 @@ function drawTopStar() {
       const angle = -Math.PI / 2 + (i * Math.PI) / 5;
       pts.push({ x: sx + Math.cos(angle) * r, y: sy + Math.sin(angle) * r });
     }
-    // Quadratic corners round off the long, sharp points of the star.
     const firstMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
     ctx.moveTo(firstMid.x, firstMid.y);
     for (let i = 1; i <= pts.length; i++) {
@@ -1538,13 +1833,11 @@ function drawTopStar() {
     ctx.fillStyle = col;
     ctx.fill();
   };
-  // 光晕层（代替 shadowBlur）
   drawStarShape(1.35, 0.20, 'rgba(200, 238, 255, 1)');
   drawStarShape(1.0, 1.0, '#FFFDF5');
   drawStarShape(0.55, 1.0, '#FFFFFF');
   ctx.globalAlpha = 1;
 }
-/* --- 祝福文字渲染 --- */
 function drawBlessing() {
   if (blessingAlpha <= 0.01 && !blessShock) return;
   ctx.globalCompositeOperation = 'lighter';
@@ -1621,7 +1914,6 @@ function drawBlessing() {
   }
   ctx.globalAlpha = 1;
 }
-/* --- 树体 --- */
 function drawTreeBody() {
   let a = 0;
   if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') a = easeOutCubic(clamp01(decorT / 0.45));
@@ -1691,7 +1983,6 @@ function drawTreeBody() {
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'lighter';
 }
-/* --- 灯圈 --- */
 const ringBack = [], ringFront = [];
 function tierAlpha() {
   if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') return 1;
@@ -1703,7 +1994,6 @@ function buildTreeRings() {
   const a = tierAlpha();
   if (a <= 0.02) return;
   let rot = rotY;
-  // ★ 性能：SEG 44 → 30
   const SEG = 30;
   const RING_ALPHA = [1.0, 0.5, 0.36];
   for (let si = 0; si < 3; si++) {
@@ -1772,7 +2062,6 @@ function drawTreeRings(list) {
   }
   ctx.lineCap = 'butt';
 }
-/* --- 彩带绘制 --- */
 function drawGarlands(list) {
   if (garlandAlpha < 0.015) return;
   ctx.globalCompositeOperation = 'lighter';
@@ -1856,8 +2145,9 @@ function drawGarlandHeads() {
   }
   ctx.globalAlpha = 1;
 }
+
 /* ============================================================
-   礼物盒
+   礼物盒位置 / 打开状态 / 信纸
    ============================================================ */
 const GIFT_SPECS = [
   { dx: -165, dy:   20, r: 29, hue: 'mint',  ph: 0.0, gift: false },
@@ -1865,13 +2155,6 @@ const GIFT_SPECS = [
   { dx:   55, dy:   50, r: 29, hue: 'blue',  ph: 1.7, gift: true  },
   { dx:  165, dy:   12, r: 30, hue: 'cream', ph: 0.9, gift: false },
 ];
-const GIFT_COLS = {
-  mint : { t: [ 74, 127, 160], d: [  9, 22, 43], rib: [166, 211, 239] },
-  pink : { t: [123,  96, 139], d: [ 15, 22, 43], rib: [206, 189, 230] },
-  cream: { t: [140, 126,  98], d: [ 20, 29, 46], rib: [226, 207, 166] },
-  lilac: { t: [ 91, 101, 151], d: [ 12, 22, 46], rib: [188, 185, 231] },
-  blue : { t: [ 76, 121, 170], d: [  8, 20, 43], rib: [176, 216, 250] },
-};
 const gifts = GIFT_SPECS.map(function (sp, i) {
   return { idx: i, dx: sp.dx, dy: sp.dy, r: sp.r, hue: sp.hue,
            ph: sp.ph, gift: sp.gift, open: 0, targetOpen: 0,
@@ -1954,216 +2237,90 @@ function initPaperTexture() {
   tileCtx.putImageData(image, 0, 0);
   paperNoisePattern = ctx.createPattern(tile, 'repeat');
 }
-function mixRGB(c, m, k) {
-  return [Math.round(lerp(c[0], m[0], k)), Math.round(lerp(c[1], m[1], k)), Math.round(lerp(c[2], m[2], k))];
-}
-function rgbaOf(c, a) {
-  return `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-}
-function drawOneGift(b) {
-  const C = GIFT_COLS[b.hue];
-  const R = b.rpx;
-  if (R < 4) return;
-  const front = clamp01((250 - b.depthV) / 430);
-  const a = giftAlpha * (0.34 + 0.46 * front);
-  if (a < 0.02) return;
-  const openT = clamp01(b.open);
-  const hover = b.hover ? 1 : 0;
-  const giftPulse = b.gift ? 0.95 + 0.05 * Math.sin(driftT * 1.55 + b.ph) : 1;
-  const shakeProgress = b.shakeT > 0 ? b.shakeT / 0.46 : 0;
-  const shakeX = shakeProgress > 0 ? Math.sin((0.46 - b.shakeT) * 62) * 5.5 * unit * shakeProgress : 0;
-  const bx = b.sx + shakeX, by = b.sy - hover * 2.6 * unit;
-  const w  = R * 2.00, h = R * 1.66;
-  const x0 = bx - w * 0.5;
-  const bodyTop = by - h * 0.46;
-  const bodyH   = h * 0.86;
-  const rad     = R * 0.42;
-  const ICE    = [198, 232, 255];
-  const HILITE = [246, 252, 255];
-  const DEEP   = [12, 26, 52];
-  const gcy = bodyTop + bodyH + R * 0.14;
 
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = 1;
-  const haloC = mixRGB(C.t, ICE, 0.40);
-  const halo = ctx.createRadialGradient(bx, bodyTop + bodyH * 0.40, 0, bx, bodyTop + bodyH * 0.40, w * 1.00);
-  halo.addColorStop(0.00, rgbaOf(haloC, (0.16 + hover * 0.10) * a * giftPulse));
-  halo.addColorStop(0.45, rgbaOf(haloC, (0.055 + hover * 0.035) * a * giftPulse));
-  halo.addColorStop(1.00, rgbaOf(haloC, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(bx - w, bodyTop + bodyH * 0.40 - w, w * 2, w * 2);
-
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = `rgba(4,10,24,${0.18 * a})`;
-  ctx.beginPath();
-  ctx.ellipse(bx, gcy + R * 0.01, w * 0.44, R * 0.12, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const bg = ctx.createLinearGradient(0, bodyTop, 0, bodyTop + bodyH);
-  bg.addColorStop(0.00, rgbaOf(mixRGB(C.t, HILITE, 0.28), a * 0.70));
-  bg.addColorStop(0.22, rgbaOf(mixRGB(C.t, [171, 205, 235], 0.24), a * 0.58));
-  bg.addColorStop(0.55, rgbaOf(mixRGB(C.t, [42, 68, 111], 0.52), a * 0.54));
-  bg.addColorStop(0.82, rgbaOf(mixRGB(C.t, DEEP, 0.74), a * 0.68));
-  bg.addColorStop(1.00, rgbaOf(mixRGB(C.t, DEEP, 0.94), a * 0.76));
-  ctx.fillStyle = bg;
-  roundRectPath(x0, bodyTop, w, bodyH, rad);
-  ctx.fill();
-
-  ctx.globalCompositeOperation = 'lighter';
-  const rimG = ctx.createLinearGradient(x0, bodyTop, x0 + w, bodyTop + bodyH);
-  rimG.addColorStop(0, rgbaOf([218, 240, 255], (0.22 + hover * 0.18) * a));
-  rimG.addColorStop(0.48, rgbaOf(mixRGB(C.t, [186, 217, 248], 0.65), (0.14 + hover * 0.13) * a));
-  rimG.addColorStop(1, rgbaOf(C.rib, (0.20 + hover * 0.16) * a));
-  ctx.strokeStyle = rimG;
-  ctx.lineWidth = Math.max(1.0, R * 0.09);
-  roundRectPath(x0, bodyTop, w, bodyH, rad);
-  ctx.stroke();
-  ctx.globalCompositeOperation = 'source-over';
-
-  const GW = mixRGB(C.rib, [255, 255, 242], 0.52);
-  const GD = mixRGB(C.rib, [120, 92, 44], 0.40);
-  const ribW = w * 0.115;
-  const ribX = bx - ribW * 0.5;
-  const rg = ctx.createLinearGradient(ribX, 0, ribX + ribW, 0);
-  rg.addColorStop(0.00, rgbaOf(GD, a * 0.72));
-  rg.addColorStop(0.22, rgbaOf(C.rib, a * 0.75));
-  rg.addColorStop(0.52, rgbaOf(GW, a * 0.82));
-  rg.addColorStop(0.82, rgbaOf(C.rib, a * 0.75));
-  rg.addColorStop(1.00, rgbaOf(GD, a * 0.72));
-  ctx.fillStyle = rg;
-  ctx.fillRect(ribX, bodyTop + R * 0.05, ribW, bodyH - R * 0.05);
-
-  if (openT > 0.05) {
-    const innerA = a * clamp01(openT * 1.6);
-    const ig = ctx.createLinearGradient(0, bodyTop + h * 0.02, 0, bodyTop + bodyH * 0.30);
-    ig.addColorStop(0, `rgba(8,16,34,${0.70 * innerA})`);
-    ig.addColorStop(1, `rgba(20,38,66,${0.26 * innerA})`);
-    ctx.fillStyle = ig;
-    roundRectPath(x0 + w * 0.07, bodyTop + h * 0.03, w * 0.86, bodyH * 0.22, R * 0.34);
-    ctx.fill();
-    ctx.globalCompositeOperation = 'lighter';
-    const beamA = innerA * (0.55 + 0.30 * Math.sin(driftT * 2.1 + b.ph));
-    const beamTop = bodyTop - R * 1.45;
-    const bgr = ctx.createLinearGradient(0, beamTop, 0, bodyTop + R * 0.12);
-    bgr.addColorStop(0.00, rgbaOf(mixRGB(C.rib, [255, 255, 240], 0.55), 0));
-    bgr.addColorStop(0.62, rgbaOf(mixRGB(C.rib, [255, 255, 240], 0.55), 0.10 * beamA));
-    bgr.addColorStop(1.00, rgbaOf(mixRGB(C.rib, [255, 255, 240], 0.35), 0.26 * beamA));
-    ctx.fillStyle = bgr;
-    ctx.beginPath();
-    ctx.moveTo(bx - w * 0.18, bodyTop + R * 0.10);
-    ctx.lineTo(bx + w * 0.18, bodyTop + R * 0.10);
-    ctx.lineTo(bx + w * 0.32, beamTop);
-    ctx.lineTo(bx - w * 0.32, beamTop);
-    ctx.closePath();
-    ctx.fill();
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
-  // 盒盖
-  const lidH = h * 0.175;
-  const lidW = w * 1.055;
-  ctx.save();
-  ctx.translate(bx, bodyTop + lidH * 0.05);
-  ctx.scale(1 - 0.03 * openT, 1 - 0.60 * openT);
-  ctx.rotate(-openT * 0.05);
-  const lidY = -lidH * 0.96, lidX = -lidW * 0.5;
-  const lgrad = ctx.createLinearGradient(0, lidY, 0, lidY + lidH);
-  lgrad.addColorStop(0.00, rgbaOf(mixRGB(C.t, HILITE, 0.90), a * 0.94));
-  lgrad.addColorStop(0.38, rgbaOf(mixRGB(C.t, [228, 244, 255], 0.56), a * 0.90));
-  lgrad.addColorStop(0.78, rgbaOf(mixRGB(C.t, [72, 102, 148], 0.52), a * 0.86));
-  lgrad.addColorStop(1.00, rgbaOf(mixRGB(C.t, DEEP, 0.70), a * 0.90));
-  ctx.fillStyle = lgrad;
-  roundRectPath(lidX, lidY, lidW, lidH, R * 0.30);
-  ctx.fill();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = rgbaOf(mixRGB(C.t, HILITE, 0.95), 0.42 * a);
-  ctx.lineWidth = Math.max(0.8, R * 0.045);
-  roundRectPath(lidX, lidY, lidW, lidH, R * 0.30);
-  ctx.stroke();
-  ctx.globalCompositeOperation = 'source-over';
-  const lidRib = ctx.createLinearGradient(-ribW * 0.5, 0, ribW * 0.5, 0);
-  lidRib.addColorStop(0.00, rgbaOf(GD, a * 0.90));
-  lidRib.addColorStop(0.50, rgbaOf(GW, a * 0.96));
-  lidRib.addColorStop(1.00, rgbaOf(GD, a * 0.90));
-  ctx.fillStyle = lidRib;
-  ctx.fillRect(-ribW * 0.5, lidY + lidH * 0.05, ribW, lidH * 0.95);
-  // 蝴蝶结
-  const bowY = lidY + lidH * 0.03;
-  const bowR = R * 0.28;
-  const tailK = 1 - 0.55 * openT;
-  ctx.fillStyle = rgbaOf(GD, a * 0.85);
-  for (const sgn of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(0, bowY);
-    ctx.quadraticCurveTo(sgn * bowR * 1.05, bowY + bowR * 0.50 * tailK, sgn * bowR * 0.55, bowY + bowR * 1.15 * tailK);
-    ctx.lineTo(sgn * bowR * 0.18, bowY + bowR * 1.05 * tailK);
-    ctx.closePath();
-    ctx.fill();
-  }
-  for (const sgn of [-1, 1]) {
-    const loopG = ctx.createLinearGradient(0, bowY - bowR, 0, bowY + bowR * 0.4);
-    loopG.addColorStop(0, rgbaOf(GW, a * 0.92));
-    loopG.addColorStop(0.55, rgbaOf(C.rib, a * 0.92));
-    loopG.addColorStop(1, rgbaOf(GD, a * 0.88));
-    ctx.save();
-    ctx.translate(sgn * bowR * 0.72, bowY - bowR * 0.30);
-    ctx.rotate(sgn * 0.34);
-    ctx.fillStyle = loopG;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, bowR * 0.76, bowR * 0.45, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-  const knotG = ctx.createRadialGradient(0, bowY - bowR * 0.36, 0, 0, bowY - bowR * 0.30, bowR * 0.48);
-  knotG.addColorStop(0, rgbaOf(GW, a * 0.95));
-  knotG.addColorStop(1, rgbaOf(GD, a * 0.88));
-  ctx.fillStyle = knotG;
-  ctx.beginPath();
-  ctx.ellipse(0, bowY - bowR * 0.30, bowR * 0.33, bowR * 0.29, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalCompositeOperation = 'lighter';
-  const bsp = bowR * 0.45;
-  const spa = a * (0.42 + 0.28 * Math.sin(driftT * 2.4 + b.ph));
-  ctx.strokeStyle = `rgba(255,252,236,${spa})`;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(-bsp, bowY - bowR * 0.30); ctx.lineTo(bsp, bowY - bowR * 0.30);
-  ctx.moveTo(0, bowY - bowR * 0.30 - bsp); ctx.lineTo(0, bowY - bowR * 0.30 + bsp);
-  ctx.stroke();
-  ctx.restore();
-
-  // 盒边星屑
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 3; i++) {
-    const tw = 0.5 + 0.5 * Math.sin(driftT * 1.6 + b.ph + i * 2.1);
-    const pa = a * 0.42 * tw;
-    if (pa < 0.02) continue;
-    const px = bx + (i - 1) * w * 0.72;
-    const py = bodyTop + (0.22 + i * 0.28) * bodyH;
-    ctx.globalAlpha = pa;
-    ctx.fillStyle = 'rgba(220, 240, 255, 1)';
-    ctx.beginPath();
-    ctx.arc(px, py, 1.4 * unit, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'source-over';
-}
+/* --- 新的粒子礼物盒渲染（高密度、从下往上生长） --- */
 function drawGifts() {
   if (giftAlpha < 0.01) return;
   const baseY = TREE_TOP_Y + TREE_H + 30;
-  const sorted = [];
+  
+  // 更新投影位置
   for (const b of gifts) {
     const pj = projectPoint(b.dx * 1.05, baseY + b.dy * 0.2, b.dy * 2.0 + 50, 0);
     b.sx = pj.sx;
     b.sy = pj.sy;
     b.rpx = b.r * pj.scale * unit * 1.35;
     b.depthV = pj.depth;
-    sorted.push({ b, depth: pj.depth });
   }
-  sorted.sort((a, b) => a.depth - b.depth);
-  for (const s of sorted) drawOneGift(s.b);
+  
+  const sorted = gifts.map(b => ({ b, depth: b.depthV })).sort((a, b) => a.depth - b.depth);
+  
+  // 1. 先画底部的阴影
+  ctx.globalCompositeOperation = 'source-over';
+  for (const s of sorted) {
+    const b = s.b;
+    const pjBase = projectPoint(b.dx * 1.05, baseY + b.dy * 0.2, b.dy * 2.0 + 50, 0);
+    const scale = pjBase.scale * unit * 1.35;
+    ctx.fillStyle = `rgba(4,10,24,${0.18 * giftAlpha})`;
+    ctx.beginPath();
+    ctx.ellipse(b.sx, b.sy + 25 * scale, 35 * scale, 12 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. 画粒子
+  ctx.globalCompositeOperation = 'lighter';
+  for (const s of sorted) {
+    const b = s.b;
+    const particles = giftParticles[b.idx];
+    const pjBase = projectPoint(b.dx * 1.05, baseY + b.dy * 0.2, b.dy * 2.0 + 50, 0);
+    
+    const hoverOffset = b.hover ? -2.6 * unit * pjBase.scale : 0;
+    const shakeX = b.shakeT > 0 ? Math.sin((0.46 - b.shakeT) * 62) * 5.5 * unit * (b.shakeT / 0.46) : 0;
+    
+    const bx = b.sx + shakeX;
+    const by = b.sy + hoverOffset;
+    const scale = pjBase.scale * unit * 1.35;
+    const openT = clamp01(b.open);
+    
+    // 计算最高和最低点
+    let minY = 9999, maxY = -9999;
+    for (const p of particles) {
+      if (p.baseY < minY) minY = p.baseY;
+      if (p.baseY > maxY) maxY = p.baseY;
+    }
+    const rangeY = maxY - minY;
+    
+    for (const p of particles) {
+      // 生长延迟：0 是底部，1 是顶部
+      const normY = 1 - (p.baseY - minY) / rangeY;
+      const delay = normY * 0.6;
+      const localEase = easeOutCubic(clamp01((giftAlpha - delay) / 0.4));
+      
+      let px = lerp(bx + p.dx, bx + p.baseX * scale, localEase);
+      let py = lerp(by + p.dy, by + p.baseY * scale, localEase);
+      
+      // 盒盖打开
+      if (p.type === 'lid') {
+        const lidLift = openT * 80 * scale;
+        const lidRot = openT * 0.6;
+        const lx = px - bx;
+        const ly = py - by;
+        px = bx + lx * Math.cos(lidRot) - ly * Math.sin(lidRot);
+        py = by - lidLift + lx * Math.sin(lidRot) + ly * Math.cos(lidRot);
+      }
+      
+      const alpha = localEase * 0.9 * (0.5 + 0.5 * Math.sin(time * 3 + p.phase));
+      if (alpha < 0.02) continue;
+      
+      const sz = p.size * scale * 1.8;
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(p.sprite, px - sz, py - sz, sz * 2, sz * 2);
+    }
+  }
+  
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
 }
+
 function drawPaper() {
   if (!paper.on || paper.fade < 0.01) return;
   const fade = paper.fade;
@@ -2252,7 +2409,6 @@ function render() {
   drawTreeRings(ringFront);
   drawGarlandHeads();
 
-  // ★ 冲击白闪
   if (phase === 'SOCCER_IMPACT' && phaseProg < 0.35) {
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = (1 - phaseProg / 0.35) * 0.55;
@@ -2266,22 +2422,34 @@ function render() {
 
   ctx.globalCompositeOperation = 'source-over';
   drawGifts();
+  drawGingerParticles();
   drawPaper();
   ctx.globalAlpha = 1;
 }
 
 function updateUI() {
-  // Intro & greeting 由 time 驱动
-  let introA = 0, greetA = 0;
+  let introA = 0, greetA = 0, hintA = 0;
   if (phase === 'INTRO') {
     introA = clamp01(phaseProg * 2.2) * clamp01((1 - phaseProg) * 6);
   }
   if (phase === 'TREE_HOLD') {
     greetA = clamp01((decorT - 2.6) / 1.0);
+    if (ornamentReveal >= 1 && !paper.on && giftHintWait === 0) {
+      hintA = 1;
+    }
   }
+  if (giftHintWait > 0) {
+    hintA = Math.min(1, giftHintWait * 2);
+  }
+
   introEl.style.opacity = introA.toFixed(3);
   greetEl.style.opacity = greetA.toFixed(3);
-  giftHintEl.style.opacity = (giftHintWait > 0 ? Math.min(1, giftHintWait * 2) : 0).toFixed(3);
+  giftHintEl.style.opacity = hintA.toFixed(3);
+  
+  if (typeof musicOn !== 'undefined') {
+    const shouldHint = (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') && !musicOn;
+    musicBtn.classList.toggle('hint', shouldHint);
+  }
 }
 
 function tick(now) {
@@ -2297,7 +2465,6 @@ function tick(now) {
   }
   phaseProg = ph.p;
 
-  // cam shake
   if (phase === 'SOCCER_IMPACT') {
     camShakeX = (Math.random() - 0.5) * 9 * (1 - phaseProg);
     camShakeY = (Math.random() - 0.5) * 9 * (1 - phaseProg);
@@ -2306,12 +2473,10 @@ function tick(now) {
     camShakeY *= 0.9;
   }
 
-  // rotate tree slowly in HOLD
   if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') {
     rotY += dt * 0.16;
   }
 
-  // star alpha
   if (phase === 'TREE_FORM') {
     starAlpha = easeOutCubic(clamp01((phaseProg - 0.82) / 0.18));
   } else if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') {
@@ -2322,12 +2487,10 @@ function tick(now) {
     starAlpha = 0;
   }
 
-  // decor timers
   if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') {
     decorT += dt;
     ringReveal = clamp01(decorT / 1.0);
     ornamentReveal = clamp01((decorT - 1.4) / 0.8);
-    // 祝福
     if (!blessingTriggered && decorT > 2.8 && time - lastBlessTry > 1.5) {
       lastBlessTry = time;
       if (startBlessing()) blessingTriggered = true;
@@ -2341,7 +2504,6 @@ function tick(now) {
   updateBlessing(dt);
   updateGifts(dt);
 
-  // 进入 TREE_HOLD 时建环
   buildTreeRings();
 
   render();
@@ -2350,10 +2512,15 @@ function tick(now) {
 }
 
 /* ============================================================
-   事件
+   初始化与事件
    ============================================================ */
 window.addEventListener('resize', () => { resize(); });
 window.addEventListener('orientationchange', () => { setTimeout(resize, 120); });
+
+resize();
+initParticles();
+initGingerParticles();
+initGiftParticles();
 
 replayBtn.addEventListener('click', () => {
   time = 0;
@@ -2370,43 +2537,87 @@ canvas.addEventListener('pointerdown', (e) => {
   const rect = canvas.getBoundingClientRect();
   const mx = (e.clientX - rect.left) * (W / rect.width);
   const my = (e.clientY - rect.top) * (H / rect.height);
+  
   for (const b of gifts) {
     const dx = mx - b.sx, dy = my - b.sy;
     if (Math.abs(dx) < b.rpx * 1.2 && Math.abs(dy) < b.rpx * 1.2) {
       if (!b.gift) {
-        giftHintEl.textContent = 'No note in this one… keep looking ✨';
-        giftHintWait = 2.4;
-        return;
+        b.hover = true;
+        b.shakeT = 0.46;
+        giftHintWait = 1.6; 
+        giftHintEl.innerText = "Wait, this one is just a decoration!";
+        setTimeout(() => {
+           giftHintEl.innerText = "Click the gift boxes for a surprise ✨";
+        }, 1600);
+      } else {
+        b.targetOpen = b.targetOpen > 0.5 ? 0 : 1;
+        if (b.targetOpen > 0.5) {
+          paper.queue = 0.6;
+          b.shakeT = 0.46;
+          giftHintWait = 9999; 
+        }
       }
-      if (b.targetOpen > 0.5) return;
-      b.targetOpen = 1;
-      b.shakeT = 0.46;
-      b.sparkT = 0.8;
-      paper.queue = 0.6;
-      return;
+      break;
     }
   }
 });
-canvas.addEventListener('pointermove', (e) => {
-  if (giftAlpha < 0.3 || paper.on) { canvas.style.cursor = 'default'; return; }
-  const rect = canvas.getBoundingClientRect();
-  const mx = (e.clientX - rect.left) * (W / rect.width);
-  const my = (e.clientY - rect.top) * (H / rect.height);
-  let any = false;
-  for (const b of gifts) {
-    b.hover = b.gift && b.targetOpen < 0.5 && Math.abs(mx - b.sx) < b.rpx * 1.2 && Math.abs(my - b.sy) < b.rpx * 1.2;
-    if (b.hover) any = true;
-  }
-  canvas.style.cursor = any ? 'pointer' : 'default';
+
+canvas.addEventListener('pointerup', () => {
+  for (const b of gifts) b.hover = false;
 });
 
-/* ============================================================
-   初始化
-   ============================================================ */
-resize();
-initParticles();
-initPaperTexture();
-requestAnimationFrame((t) => { lastT = t; requestAnimationFrame(tick); });
+requestAnimationFrame(tick);
+
+/* ============ 背景音乐控制 ============ */
+const bgm = document.getElementById('bgm');
+const musicBtn = document.getElementById('music-toggle');
+const MUSIC_VOLUME = 0.42; 
+let musicOn = false;
+let fadeToken = 0;
+
+function setMusicUI(on) {
+  musicBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+function fadeVolume(target, duration, done) {
+  const token = ++fadeToken;
+  const start = bgm.volume;
+  const t0 = performance.now();
+  function step(now) {
+    if (token !== fadeToken) return;
+    const k = Math.min(1, (now - t0) / duration);
+    bgm.volume = Math.max(0, Math.min(1, start + (target - start) * k));
+    if (k < 1) requestAnimationFrame(step);
+    else if (done) done();
+  }
+  requestAnimationFrame(step);
+}
+
+async function startMusic() {
+  try {
+    bgm.volume = 0;
+    await bgm.play();
+    musicOn = true;
+    setMusicUI(true);
+    fadeVolume(MUSIC_VOLUME, 1400);
+  } catch (err) {
+    musicOn = false;
+    setMusicUI(false);
+  }
+}
+
+function stopMusic() {
+  fadeVolume(0, 380, () => bgm.pause());
+  musicOn = false;
+  setMusicUI(false);
+}
+
+musicBtn.addEventListener('click', () => {
+  if (musicOn) stopMusic();
+  else startMusic();
+});
+
+startMusic();
 
 })();
 </script>
