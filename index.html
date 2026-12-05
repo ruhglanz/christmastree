@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>🎄 Blue Starry Christmas Tree</title>
+<title>🎄</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Great+Vibes&family=Pinyon+Script&family=Parisienne&family=Allura&family=Ma+Shan+Zheng&display=swap" rel="stylesheet">
@@ -17,17 +17,6 @@
   }
   #scene{position:fixed;inset:0;display:block;touch-action:none;cursor:default}
   #ui{position:fixed;inset:0;pointer-events:none}
-  #caption{
-    position:absolute;
-    top:max(7vh,34px);left:50%;
-    transform:translateX(-50%);
-    font-size:clamp(10.5px,1.3vw,15px);
-    letter-spacing:.2em;
-    color:#9FBEDF;
-    text-shadow:0 0 8px rgba(120,180,235,.32);
-    white-space:nowrap;
-    opacity:0;
-  }
   #intro{
     position:absolute;
     top:50%;left:50%;
@@ -106,10 +95,9 @@
 <body>
   <canvas id="scene"></canvas>
   <div id="ui">
-    <div id="caption">For that glimmer of starlight in my memory</div>
     <div id="intro">
-      <h1>Lighting up a Christmas tree for you</h1>
-      <p>In the quiet glow of the winter stars</p>
+      <h1>A faint radiance for the season</h1>
+      <p>Beneath the equatorial stars</p>
     </div>
     <div id="greeting">Merry Christmas</div>
     <div id="gift-hint" role="status" aria-live="polite"></div>
@@ -134,7 +122,6 @@ const easeOutQuint  = x => 1 - Math.pow(1 - x, 5);
 const canvas    = document.getElementById('scene');
 const ctx       = canvas.getContext('2d', { alpha: false });
 let paperNoisePattern = null;
-const captionEl = document.getElementById('caption');
 const introEl   = document.getElementById('intro');
 const greetEl   = document.getElementById('greeting');
 const giftHintEl = document.getElementById('gift-hint');
@@ -730,7 +717,7 @@ function updateParticles(dt, prog) {
   if (phase === 'SOCCER_FORM') {
     soccerMix = easeInOutCubic(prog);
   } else if (phase === 'SOCCER_BURST') {
-    soccerMix = 1 - easeInOutCubic(prog);
+    soccerMix = 1 - easeOutCubic(prog);
   }
 
   for (let i = 0; i < particles.length; i++) {
@@ -771,7 +758,7 @@ function updateParticles(dt, prog) {
         p.x = p.sx + p.bx * d;
         p.y = p.sy + p.by * d;
         p.z = p.sz + p.bz * d * 0.12;
-        p.alphaMul = lerp(1, 0.62, e);
+        p.alphaMul = lerp(1, 0.68, e);
         break;
       }
       case 'TREE_FORM': {
@@ -787,11 +774,9 @@ function updateParticles(dt, prog) {
         p.x = lerp(p.sx, rx, e);
         p.y = lerp(p.sy, p.ty, e) + lift;
         p.z = lerp(p.sz, rz, e);
-        const startA = p.startAlpha === undefined ? 0.30 : p.startAlpha;
-        const residual = startA * (1 - easeInOutCubic(clamp01(prog / 0.20))) * (1 - e);
-        const twinkle = 0.97 + 0.03 * Math.sin(time * 3.2 + p.twPhase);
-        p.alphaMul = Math.max(e, residual) * twinkle;
-        p.growthScale = lerp(0.99, 1, e);
+        const startA = Math.max(0.68, p.startAlpha === undefined ? 0.68 : p.startAlpha);
+        p.alphaMul = lerp(startA, 1, e);
+        p.growthScale = lerp(1.15, 1, e);
         break;
       }
       case 'TREE_HOLD':
@@ -1418,7 +1403,7 @@ function drawParticles() {
   if (phase === 'SOCCER_FORM' || phase === 'SOCCER_FLIGHT' || phase === 'SOCCER_IMPACT') {
     ballSpriteScale = lastBallPose.s;
   } else if (phase === 'SOCCER_BURST') {
-    ballSpriteScale = lerp(lastBallPose.s, TREE_POINT_SCALE, easeOutCubic(phaseProg));
+    ballSpriteScale = lerp(lastBallPose.s, TREE_POINT_SCALE * 1.15, easeInOutCubic(phaseProg));
   }
 
   const isBallPhase = phase === 'SOCCER_FORM' || phase === 'SOCCER_FLIGHT' ||
@@ -1896,16 +1881,17 @@ const gifts = GIFT_SPECS.map(function (sp, i) {
 let giftAlpha = 0;
 let giftHintWait = 0;
 const LETTER_LINES = [
-  { t: 'To you,', big: true },
+  { t: 'To Ethan,', big: true },
   { t: '' },
-  { t: 'This tree is a light I lit, star by star.' },
-  { t: 'Since we met, winter feels a little warmer.' },
+  { t: 'Beneath this equatorial firmament,' },
+  { t: 'where constellations soar in languid' },
+  { t: 'ascent, may serenity descend when your' },
+  { t: 'toil is through, and soft radiance gild' },
+  { t: 'the pathways you pursue.' },
   { t: '' },
-  { t: 'May your days be full of things you love,' },
-  { t: 'and the stars be there when you look up.' },
-  { t: '' },
-  { t: 'I would love to spend Christmas with you.' },
-  { t: '', sign: '— always yours' },
+  { t: 'May the objects of your longing never' },
+  { t: 'recede, and quiet grace accompany you,' },
+  { t: 'in every deed. Feliz Navidad.' },
 ];
 let paper = { on: false, t: 0, fade: 1, closing: false, queue: 0, srcX: 0, srcY: 0 };
 function resetGifts() {
@@ -1979,7 +1965,7 @@ function drawOneGift(b) {
   const R = b.rpx;
   if (R < 4) return;
   const front = clamp01((250 - b.depthV) / 430);
-  const a = giftAlpha * (0.46 + 0.54 * front);
+  const a = giftAlpha * (0.34 + 0.46 * front);
   if (a < 0.02) return;
   const openT = clamp01(b.open);
   const hover = b.hover ? 1 : 0;
@@ -2286,19 +2272,15 @@ function render() {
 
 function updateUI() {
   // Intro & greeting 由 time 驱动
-  let introA = 0, greetA = 0, capA = 0;
+  let introA = 0, greetA = 0;
   if (phase === 'INTRO') {
     introA = clamp01(phaseProg * 2.2) * clamp01((1 - phaseProg) * 6);
-    capA = clamp01(phaseProg * 3);
-  } else {
-    capA = 0.55;
   }
   if (phase === 'TREE_HOLD') {
     greetA = clamp01((decorT - 2.6) / 1.0);
   }
   introEl.style.opacity = introA.toFixed(3);
   greetEl.style.opacity = greetA.toFixed(3);
-  captionEl.style.opacity = capA.toFixed(3);
   giftHintEl.style.opacity = (giftHintWait > 0 ? Math.min(1, giftHintWait * 2) : 0).toFixed(3);
 }
 
