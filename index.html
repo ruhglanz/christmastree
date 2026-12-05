@@ -1,0 +1,2432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>🎄 Blue Starry Christmas Tree</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Great+Vibes&family=Pinyon+Script&family=Parisienne&family=Allura&family=Ma+Shan+Zheng&display=swap" rel="stylesheet">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#020617}
+  body{
+    font-family:'Cormorant Garamond','Times New Roman',serif;
+    -webkit-font-smoothing:antialiased;
+    user-select:none;-webkit-tap-highlight-color:transparent;
+  }
+  #scene{position:fixed;inset:0;display:block;touch-action:none;cursor:default}
+  #ui{position:fixed;inset:0;pointer-events:none}
+  #caption{
+    position:absolute;
+    top:max(7vh,34px);left:50%;
+    transform:translateX(-50%);
+    font-size:clamp(10.5px,1.3vw,15px);
+    letter-spacing:.2em;
+    color:#9FBEDF;
+    text-shadow:0 0 8px rgba(120,180,235,.32);
+    white-space:nowrap;
+    opacity:0;
+  }
+  #intro{
+    position:absolute;
+    top:50%;left:50%;
+    transform:translate(-50%,-50%);
+    width:92%;text-align:center;
+    opacity:0;
+  }
+  #intro h1{
+    font-size:clamp(19px,3.1vw,40px);
+    font-weight:400;
+    letter-spacing:.13em;
+    color:#CFE3F7;
+    text-shadow:0 0 18px rgba(120,185,240,.28);
+    line-height:1.35;
+  }
+  #intro p{
+    margin-top:.85em;
+    font-size:clamp(11.5px,1.45vw,17px);
+    font-style:italic;
+    letter-spacing:.16em;
+    color:#8AAACB;
+    text-shadow:0 0 10px rgba(120,185,240,.2);
+  }
+  #greeting{
+    position:absolute;
+    left:50%;bottom:max(8vh,48px);
+    transform:translateX(-50%);
+    font-family:'Great Vibes',cursive;
+    font-size:clamp(30px,5vw,60px);
+    color:#C9E1F6;
+    text-shadow:0 0 14px rgba(130,195,250,.24);
+    white-space:nowrap;
+    opacity:0;
+  }
+  #gift-hint{
+    position:absolute;
+    left:50%;bottom:max(2.5vh,20px);
+    transform:translateX(-50%);
+    width:max-content;max-width:90vw;
+    font-size:clamp(11px,1.3vw,15px);
+    letter-spacing:.12em;
+    color:#9FBEDF;
+    text-shadow:0 0 10px rgba(120,180,235,.35);
+    white-space:nowrap;
+    opacity:0;
+    transition:opacity .25s ease;
+  }
+  #replay{
+    position:fixed;
+    right:20px;bottom:20px;
+    width:42px;height:42px;
+    border-radius:50%;
+    border:1px solid rgba(140,190,245,.18);
+    background:rgba(9,22,44,.5);
+    color:#8FB3D8;
+    font-size:16px;
+    line-height:1;
+    cursor:pointer;
+    transition:background .25s,color .25s,border-color .25s,transform .25s;
+  }
+  #replay:hover{
+    background:rgba(22,44,82,.72);
+    color:#D6E8FA;
+    border-color:rgba(140,190,245,.4);
+    transform:rotate(-40deg) scale(1.06);
+  }
+  #replay:active{transform:scale(.93)}
+  @media (max-width:600px){
+    #intro{width:90%;}
+    #intro h1{font-size:clamp(22px,6vw,29px);letter-spacing:.055em;line-height:1.35;}
+    #intro p{font-size:clamp(12px,3.6vw,15px);letter-spacing:.08em;line-height:1.6;}
+    #replay{right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:48px;height:48px;}
+  }
+</style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="ui">
+    <div id="caption">For that glimmer of starlight in my memory</div>
+    <div id="intro">
+      <h1>Lighting up a Christmas tree for you</h1>
+      <p>In the quiet glow of the winter stars</p>
+    </div>
+    <div id="greeting">Merry Christmas</div>
+    <div id="gift-hint" role="status" aria-live="polite"></div>
+  </div>
+  <button id="replay" aria-label="Replay">↻</button>
+<script>
+(() => {
+'use strict';
+const clamp01 = x => x < 0 ? 0 : (x > 1 ? 1 : x);
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOutQuad   = x => 1 - (1 - x) * (1 - x);
+const easeOutCubic  = x => 1 - Math.pow(1 - x, 3);
+const easeInCubic   = x => x * x * x;
+const easeOutExpo   = x => x === 1 ? 1 : 1 - Math.pow(2, -10 * x);
+const easeInOutQuad = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+const easeInOutCubic= x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeOutQuint  = x => 1 - Math.pow(1 - x, 5);
+
+/* ============================================================
+   舞台
+   ============================================================ */
+const canvas    = document.getElementById('scene');
+const ctx       = canvas.getContext('2d', { alpha: false });
+let paperNoisePattern = null;
+const captionEl = document.getElementById('caption');
+const introEl   = document.getElementById('intro');
+const greetEl   = document.getElementById('greeting');
+const giftHintEl = document.getElementById('gift-hint');
+const replayBtn = document.getElementById('replay');
+let W = 1, H = 1, cx = 0, cy = 0, unit = 1, DPR = 1;
+let bgGrad = null;
+let time = 0;
+
+/* ============================================================
+   色彩体系
+   ============================================================ */
+const PAL = {
+  ice  : [200, 235, 250],
+  cyan : [130, 195, 230],
+  sky  : [ 85, 160, 205],
+  royal: [ 50, 100, 155],
+  peri : [170, 195, 235],
+  white: [255, 255, 255],
+  gold : [255, 232, 165],
+};
+const LIGHT_COLORS = [
+  [255, 230, 150], [255, 160, 160], [160, 255, 200], [180, 160, 255], [255, 255, 255],
+];
+const FW_COLORS = [
+  [180, 235, 255], [ 90, 195, 255], [255, 225, 160], [225, 195, 255],
+  [255, 255, 255], [160, 255, 220], [255, 175, 200],
+];
+
+/* --- 粒子精灵 --- */
+const spriteCache = new Map();
+const soccerSpriteCache = new Map();
+function drawParticleStar(g, size, rgb, alpha, coreRGB, coreAlpha) {
+  const c = size / 2;
+  g.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 8;
+    const r = i % 4 === 0 ? size * 0.38 : (i % 2 === 0 ? size * 0.19 : size * 0.085);
+    const x = c + Math.cos(a) * r;
+    const y = c + Math.sin(a) * r;
+    if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+  g.closePath();
+  g.fillStyle = `rgba(${rgb.join(',')},${alpha})`;
+  g.fill();
+  g.beginPath();
+  g.arc(c, c, size * 0.055, 0, Math.PI * 2);
+  g.fillStyle = `rgba(${coreRGB.join(',')},${coreAlpha})`;
+  g.fill();
+}
+function getSprite(rgb) {
+  const key = rgb.join(',');
+  let s = spriteCache.get(key);
+  if (s) return s;
+  const S = 32;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(S/2, S/2, 0, S/2, S/2, S/2);
+  grd.addColorStop(0.00, 'rgba(255,255,255,1.0)');
+  grd.addColorStop(0.28, `rgba(${key},0.9)`);
+  grd.addColorStop(0.60, `rgba(${key},0.15)`);
+  grd.addColorStop(1.00, `rgba(${key},0.0)`);
+  g.fillStyle = grd;
+  g.fillRect(0, 0, S, S);
+  drawParticleStar(g, S, rgb, 0.72, [255, 255, 255], 0.92);
+  spriteCache.set(key, c);
+  return c;
+}
+// ★★★ 改进：去掉星形，做成实心球面 ★★★
+function getSoccerSprite(dark) {
+  const key = dark ? 'dark' : 'light';
+  let c = soccerSpriteCache.get(key);
+  if (c) return c;
+  const S = 32;
+  c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  if (dark) {
+    const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    grad.addColorStop(0,    'rgba(6,9,15,1)');
+    grad.addColorStop(0.62, 'rgba(10,14,22,0.94)');
+    grad.addColorStop(0.88, 'rgba(14,19,30,0.38)');
+    grad.addColorStop(1,    'rgba(16,22,34,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, S, S);
+  } else {
+    const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    grad.addColorStop(0,    'rgba(255,255,255,1)');
+    grad.addColorStop(0.55, 'rgba(232,244,255,0.94)');
+    grad.addColorStop(0.82, 'rgba(200,226,255,0.36)');
+    grad.addColorStop(1,    'rgba(180,210,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, S, S);
+  }
+  soccerSpriteCache.set(key, c);
+  return c;
+}
+/* ============================================================
+   尺寸 / 背景 / 环境光
+   ============================================================ */
+function makeGlow(rgb, alpha) {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(S/2, S/2, 0, S/2, S/2, S/2);
+  grd.addColorStop(0,   `rgba(${rgb},${alpha})`);
+  grd.addColorStop(0.4, `rgba(${rgb},${alpha * 0.4})`);
+  grd.addColorStop(1,   `rgba(${rgb},0)`);
+  g.fillStyle = grd;
+  g.fillRect(0, 0, S, S);
+  return c;
+}
+let glowBlue = null, glowViolet = null;
+let bgStars = [];
+let bokeh = [];
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width  = Math.max(1, Math.floor(W * DPR));
+  canvas.height = Math.max(1, Math.floor(H * DPR));
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  cx = W / 2;
+  cy = H * 0.52;
+  unit = Math.max(0.34, Math.min(1.15, Math.min(W / 900, H / 850)));
+  bgGrad = ctx.createRadialGradient(cx, cy * 0.9, 0, cx, cy * 0.9, Math.max(W, H) * 0.85);
+  bgGrad.addColorStop(0.00, '#091834');
+  bgGrad.addColorStop(0.35, '#06122A');
+  bgGrad.addColorStop(0.68, '#030B1D');
+  bgGrad.addColorStop(1.00, '#020617');
+  glowBlue   = makeGlow('35, 65, 140', 0.42);
+  glowViolet = makeGlow('75, 45, 135', 0.28);
+  bgStars = [];
+  // ★ 性能：星星密度从 2200 降到 4000
+  const starCount = Math.floor((W * H) / 4000);
+  for (let i = 0; i < starCount; i++) {
+    const hx = Math.random() * W, hy = Math.random() * H;
+    bgStars.push({
+      x: hx, y: hy,
+      r: Math.random() * 1.4 + 0.3,
+      alpha: Math.random() * 0.7 + 0.3,
+      speed: Math.random() * 2 + 0.5,
+      phase: Math.random() * Math.PI * 2,
+      color: Math.random() < 0.25 ? '#BBD5FF' : '#FFFFFF',
+      // ★ 性能：十字星比例 0.15 → 0.08
+      isCross: Math.random() < 0.08
+    });
+  }
+  bokeh = [];
+  const bokehCols = ['150,200,255','255,225,175','200,175,255','160,240,220'];
+  const bokehSprites = bokehCols.map(c => makeGlow(c, 0.5));
+  // ★ 性能：bokeh 14 → 10
+  for (let i = 0; i < 10; i++) {
+    bokeh.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: (36 + Math.random() * 90),
+      sprite: bokehSprites[(Math.random() * bokehSprites.length) | 0],
+      a: 0.035 + Math.random() * 0.055,
+      ph: Math.random() * Math.PI * 2
+    });
+  }
+  initPaperTexture();
+}
+/* ============================================================
+   粒子池 (圣诞树 & 足球)
+   ============================================================ */
+const N = 4200;
+const TREE_H     = 420;
+const TREE_TOP_Y = -204;
+const TREE_R     = 146;
+const TREE_POINT_SCALE = 0.56;
+const TIERS      = 6;
+const ARMS       = 9;
+const FOV        = 820;
+const TILT       = 0.165;
+const COST       = Math.cos(TILT);
+const SINT       = Math.sin(TILT);
+const particles = [];
+function initParticles() {
+  particles.length = 0;
+  for (let i = 0; i < N; i++) {
+    const r = Math.random();
+    let role;
+    if      (r < 0.52) role = 'foliage';
+    else if (r < 0.61) role = 'core';
+    else if (r < 0.66) role = 'ribbon';
+    else if (r < 0.77) role = 'light';
+    else if (r < 0.88) role = 'rim';
+    else if (r < 0.94) role = 'tip';
+    else               role = 'dust';
+    const q = Math.random();
+    let color;
+    if (role === 'light') {
+      color = LIGHT_COLORS[(Math.random() * LIGHT_COLORS.length) | 0];
+    } else if (role === 'rim') {
+      color = q < 0.55 ? PAL.gold : (q < 0.86 ? PAL.ice : PAL.white);
+    } else if (role === 'tip') {
+      color = q < 0.65 ? PAL.gold : (q < 0.9 ? PAL.white : PAL.ice);
+    } else if (role === 'core') {
+      color = q < 0.72 ? PAL.royal : PAL.sky;
+    } else if (role === 'ribbon') {
+      color = q < 0.55 ? PAL.white : PAL.ice;
+    } else if (role === 'foliage') {
+      color = q < 0.42 ? PAL.ice : q < 0.76 ? PAL.cyan : q < 0.94 ? PAL.sky : PAL.white;
+    } else {
+      color = q < 0.45 ? PAL.peri : q < 0.85 ? PAL.ice : PAL.white;
+    }
+    particles.push({
+      role,
+      sprite: getSprite(color),
+      x: 0, y: 0, z: 0,
+      sx: 0, sy: 0, sz: 0,
+      tx: 0, ty: 0, tz: 0,
+      vx: 0, vy: 0, vz: 0,
+      size: 0.9 + Math.random() * 1.5,
+      baseAlpha: 0.55 + Math.random() * 0.45,
+      alphaMul: 1,
+      twPhase: Math.random() * Math.PI * 2,
+      twSpeed: role === 'light' ? (3 + Math.random() * 4) : (0.8 + Math.random() * 2.2),
+      swirl: (Math.random() - 0.5) * 3.4,
+      band: (Math.random() * 3) | 0,
+      bandAngle: Math.random() * Math.PI * 2,
+      turns: 4.35 + Math.random() * 0.45,
+      arm: (Math.random() * ARMS) | 0,
+      armJitter: (Math.random() - 0.5) * 0.62,
+      tierNoise: Math.random(),
+      shell: (function () {
+        const qs = Math.random();
+        return qs < 0.58 ? 0 : (qs < 0.87 ? 1 : 2);
+      })(),
+      shellMul: 1,
+      hNorm: 0,
+      spinDir: Math.random() < 0.5 ? -1 : 1,
+    });
+  }
+}
+let soccerMix = 0;
+let driftT = 0;
+let ornamentReveal = 0;
+let ringReveal = 0;
+let decorT = 0;
+
+const SHELL_RS     = [1.00, 0.70, 0.46];
+const SHELL_HS     = [1.00, 0.80, 0.62];
+const SHELL_ALPHA  = [1.00, 0.82, 0.62];
+function shellTopY(s) { return TREE_TOP_Y + TREE_H * (1 - SHELL_HS[s]); }
+function computeTreeTargets() {
+  for (const p of particles) {
+    const s  = (p.role === 'ribbon') ? 0 : ((p.shell === 1 || p.shell === 2) ? p.shell : 0);
+    const rs = SHELL_RS[s], hs = SHELL_HS[s], tY = shellTopY(s);
+    let x, y, z;
+    if (p.role === 'core') {
+      const h  = Math.pow(Math.random(), 1.05);
+      const rr = TREE_R * 0.46 * h * 0.62 * Math.sqrt(Math.random());
+      const a  = Math.random() * Math.PI * 2;
+      x = rr * Math.cos(a);
+      z = rr * Math.sin(a);
+      y = tY + h * TREE_H * hs;
+    } else if (p.role === 'ribbon') {
+      const h = Math.random();
+      const a = p.bandAngle + h * p.turns * Math.PI * 2 + p.band * (Math.PI * 2 / 3);
+      const rr = TREE_R * h * 1.02 + (Math.random() - 0.5) * 3;
+      x = rr * Math.cos(a);
+      z = rr * Math.sin(a);
+      y = TREE_TOP_Y + h * TREE_H + (Math.random() - 0.5) * 3;
+    } else if (p.role === 'rim') {
+      const ti = Math.min(TIERS - 1, Math.floor(Math.random() * TIERS));
+      const hNorm = (ti + 1) / TIERS - 0.004;
+      const armA = Math.random() * Math.PI * 2;
+      const rr = TREE_R * rs * hNorm * (0.985 + Math.random() * 0.03);
+      x = rr * Math.cos(armA);
+      z = rr * Math.sin(armA);
+      y = tY + hNorm * TREE_H * hs + (Math.random() - 0.5) * 2;
+    } else if (p.role === 'light') {
+      const hRaw = 0.03 + Math.random() * 0.94;
+      const ti = Math.min(TIERS - 1, Math.floor(hRaw * TIERS));
+      const u = Math.pow(hRaw * TIERS - ti, 0.9);
+      const rTier = TREE_R * rs * ((ti + 1) / TIERS);
+      const rr = rTier * (0.34 + 0.66 * Math.pow(u, 0.92)) * (0.9 + Math.random() * 0.1);
+      const armA = p.arm * (Math.PI * 2 / ARMS) + ti * 0.42 + (Math.random() - 0.5) * 0.7;
+      x = rr * Math.cos(armA);
+      z = rr * Math.sin(armA);
+      y = tY + (ti + u) / TIERS * TREE_H * hs + (Math.random() - 0.5) * 3;
+    } else if (p.role === 'tip') {
+      const hRaw = 0.05 + Math.random() * 0.92;
+      const ti = Math.min(TIERS - 1, Math.floor(hRaw * TIERS));
+      const hNorm = (ti + 1) / TIERS - Math.random() * 0.01;
+      const armA = p.arm * (Math.PI * 2 / ARMS) + ti * 0.42 + p.armJitter * 0.5;
+      const rr = TREE_R * rs * hNorm * (1.0 + Math.random() * 0.05);
+      x = rr * Math.cos(armA);
+      z = rr * Math.sin(armA);
+      y = tY + hNorm * TREE_H * hs + (Math.random() - 0.5) * 4;
+    } else if (p.role === 'dust') {
+      const h = Math.random() * 1.3 - 0.05;
+      const rr = TREE_R * Math.max(0.25, h) * (1.5 + Math.random() * 1.6);
+      const a = Math.random() * Math.PI * 2;
+      x = rr * Math.cos(a);
+      z = rr * Math.sin(a);
+      y = TREE_TOP_Y + h * TREE_H + (Math.random() - 0.5) * 46;
+    } else {
+      const tr = Math.random();
+      const ti = Math.min(TIERS - 1, Math.floor(tr * TIERS));
+      const uRaw = tr * TIERS - ti;
+      const u = Math.random() < 0.52 ? (0.72 + 0.28 * uRaw) : Math.pow(uRaw, 0.8);
+      const hNorm = (ti + u) / TIERS;
+      const rTier = TREE_R * rs * ((ti + 1) / TIERS);
+      const rLocal = rTier * (0.34 + 0.66 * Math.pow(u, 0.92));
+      const onSurface = Math.random() < 0.62;
+      const rrBase = onSurface
+        ? rLocal * (0.955 + Math.random() * 0.045)
+        : rLocal * (0.35 + Math.random() * 0.60);
+      const twist = ti * 0.42;
+      const armA = p.arm * (Math.PI * 2 / ARMS) + twist + p.armJitter * (0.5 + u);
+      const spread = (Math.random() - 0.5) * (0.09 + 0.14 * u);
+      const a = armA + spread;
+      const rr = rrBase;
+      x = rr * Math.cos(a);
+      z = rr * Math.sin(a);
+      y = tY + hNorm * TREE_H * hs - Math.pow(u, 2) * rTier * 0.05 + (Math.random() - 0.5) * 3;
+    }
+    p.tx = x; p.ty = y; p.tz = z;
+    p.hNorm = clamp01((y - TREE_TOP_Y) / TREE_H);
+    p.spinDir = Math.random() < 0.5 ? -1 : 1;
+    p.shellMul = SHELL_ALPHA[s];
+  }
+}
+
+/* ★★★ 改进：标准足球 12 个五边形 ★★★ */
+function computeSoccerTargets() {
+  const count = particles.length;
+  const radius = 142;
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+  const phi = (1 + Math.sqrt(5)) / 2;
+  const ico = [
+    [0, 1, phi], [0, -1, phi], [0, 1, -phi], [0, -1, -phi],
+    [1, phi, 0], [-1, phi, 0], [1, -phi, 0], [-1, -phi, 0],
+    [phi, 0, 1], [-phi, 0, 1], [phi, 0, -1], [-phi, 0, -1],
+  ];
+  const PENT_ANG = 20.08 * Math.PI / 180;
+  const PENT_TAN = Math.tan(PENT_ANG);
+  const PENT_COS = Math.cos(PENT_ANG);
+
+  const patches = ico.map(n => {
+    const L = Math.hypot(n[0], n[1], n[2]);
+    const c = [n[0] / L, n[1] / L, n[2] / L];
+    const ref = Math.abs(c[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    let ux = ref[1] * c[2] - ref[2] * c[1];
+    let uy = ref[2] * c[0] - ref[0] * c[2];
+    let uz = ref[0] * c[1] - ref[1] * c[0];
+    const ul = Math.hypot(ux, uy, uz) || 1;
+    ux /= ul; uy /= ul; uz /= ul;
+    return {
+      c, u: [ux, uy, uz],
+      v: [c[1] * uz - c[2] * uy, c[2] * ux - c[0] * uz, c[0] * uy - c[1] * ux],
+    };
+  });
+
+  for (let i = 0; i < count; i++) {
+    const p = particles[i];
+    const ny = 1 - 2 * (i + 0.5) / count;
+    const ring = Math.sqrt(Math.max(0, 1 - ny * ny));
+    const a = i * goldenAngle;
+    const nx = Math.cos(a) * ring;
+    const nz = Math.sin(a) * ring;
+
+    p.tx = nx * radius;
+    p.ty = ny * radius;
+    p.tz = nz * radius;
+
+    let dark = false;
+    for (let j = 0; j < patches.length; j++) {
+      const pa = patches[j];
+      const facing = nx * pa.c[0] + ny * pa.c[1] + nz * pa.c[2];
+      if (facing < PENT_COS * 0.92) continue;
+      const px = (nx * pa.u[0] + ny * pa.u[1] + nz * pa.u[2]) / facing;
+      const py = (nx * pa.v[0] + ny * pa.v[1] + nz * pa.v[2]) / facing;
+      const ang = Math.atan2(py, px);
+      const sector = Math.PI * 2 / 5;
+      const la = ((ang + sector * 0.5) % sector + sector) % sector - sector * 0.5;
+      const edge = PENT_TAN * Math.cos(Math.PI / 5) / Math.cos(la);
+      if (Math.hypot(px, py) <= edge) { dark = true; break; }
+    }
+    p.soccerDark = dark;
+    p.soccerSprite = getSoccerSprite(dark);
+    p.soccerSize = 1;
+  }
+}
+
+/* ============================================================
+   足球飞行轨迹
+   ============================================================ */
+const TAN_TILT = SINT / COST;
+const BALL_KICK = {
+  p0: { ox: -360, oy:  235, z:  330 },
+  p1: { ox:  520, oy: -330, z:  200 },
+  p2: { ox:    0, oy:    0, z: -470 },
+  frac0: 0.075,
+  fracEnd: 0.780,
+  fracCover: 0.860,
+};
+function bezierPose(a, b, c, k) {
+  const u = 1 - k;
+  return {
+    ox: u * u * a.ox + 2 * u * k * b.ox + k * k * c.ox,
+    oy: u * u * a.oy + 2 * u * k * b.oy + k * k * c.oy,
+    z:  u * u * a.z  + 2 * u * k * b.z  + k * k * c.z,
+  };
+}
+function ballScaleFor(frac, z) {
+  const persp = FOV / Math.max(1, FOV + z);
+  const D = Math.hypot(W, H) * 0.5;
+  return (frac * D) / Math.max(1e-4, 142 * persp * unit);
+}
+function poseOf(ox, oy, z, frac) {
+  return { x: ox, y: oy + z * TAN_TILT, z, s: ballScaleFor(frac, z), frac };
+}
+function easeAccel(q) {
+  return 0.46 * q + 0.54 * q * q;
+}
+function ballPose(kind, t) {
+  let ox, oy, z, frac;
+  if (kind === 'FORM') {
+    ox = BALL_KICK.p0.ox; oy = BALL_KICK.p0.oy; z = BALL_KICK.p0.z;
+    frac = BALL_KICK.frac0;
+  } else if (kind === 'FLIGHT') {
+    const p = clamp01(t);
+    const k = easeAccel(p);
+    const bz = bezierPose(BALL_KICK.p0, BALL_KICK.p1, BALL_KICK.p2, k);
+    const near = clamp01((k - 0.55) / 0.45);
+    const pull = 1 - 0.85 * Math.pow(near, 2.20);
+    ox = bz.ox * pull; oy = bz.oy * pull; z = bz.z;
+    frac = lerp(BALL_KICK.frac0, BALL_KICK.fracEnd, Math.pow(clamp01(k), 3.40));
+  } else {
+    const e = easeAccel(clamp01(t));
+    ox = lerp(BALL_KICK.p2.ox, 9, e);
+    oy = lerp(BALL_KICK.p2.oy, 11, e);
+    z  = lerp(BALL_KICK.p2.z, -505, e);
+    frac = lerp(BALL_KICK.fracEnd, BALL_KICK.fracCover, e);
+  }
+  return poseOf(ox, oy, z, frac);
+}
+let lastBallPose = ballPose('FORM', 0);
+
+/* ★★★ 改进：简化序列，去掉停顿 ★★★ */
+const SEQ = [
+  ['INTRO',         2.20],
+  ['SOCCER_FORM',   0.80],
+  ['SOCCER_FLIGHT', 1.50],
+  ['SOCCER_IMPACT', 0.16],
+  ['SOCCER_BURST',  0.58],
+  ['TREE_FORM',     2.80],
+];
+function resolvePhase(t) {
+  let acc = 0;
+  for (const [name, dur] of SEQ) {
+    if (t < acc + dur) return { name, p: (t - acc) / dur };
+    acc += dur;
+  }
+  return { name: 'TREE_HOLD', p: 1 };
+}
+let phase = '';
+let phaseProg = 0;
+let rotY  = 0;
+let starAlpha = 0;
+let blessingTriggered = false;
+let lastBlessTry = -99;
+let impactRotStart = 0;
+let impactRotTarget = 0;
+let camShakeX = 0, camShakeY = 0;
+
+function launchPreludeFireworks() {
+  const spots = [
+    { x: cx - W * 0.30, y: H * 0.22, col: [180, 235, 255], delay: 0.00, type: 'willow' },
+    { x: cx + W * 0.30, y: H * 0.18, col: [255, 225, 160], delay: 0.30, type: 'ring' },
+    { x: cx - W * 0.18, y: H * 0.12, col: [225, 195, 255], delay: 0.72, type: 'burst' },
+    { x: cx + W * 0.21, y: H * 0.14, col: [160, 255, 220], delay: 1.05, type: 'willow' },
+    { x: cx + W * 0.03, y: H * 0.07, col: [255, 175, 200], delay: 1.42, type: 'ring' },
+  ];
+  for (const s of spots) launchRocket(s.x, s.y, s.col, s.delay, s.type);
+}
+function enterPhase(name) {
+  try {
+    if (name === 'INTRO') {
+      rotY = 0; starAlpha = 0; blessingTriggered = false;
+      clearBlessing();
+      fwParts.length = 0; rockets.length = 0; fwTimer = 0.2;
+      garlandAlpha = 0; garlandGrow = 0; giftAlpha = 0;
+      ornamentReveal = 0; ringReveal = 0; decorT = 0;
+      soccerMix = 0; driftT = 0; ballTrail.length = 0;
+      camShakeX = camShakeY = 0;
+      resetGifts();
+      const wx = W / unit, wy = H / unit;
+      for (const p of particles) {
+        p.x = (Math.random() - 0.5) * wx * 1.12;
+        p.y = (Math.random() - 0.5) * wy * 1.12;
+        p.z = (Math.random() - 0.5) * 900;
+        p.vx = (Math.random() - 0.5) * 14;
+        p.vy = (Math.random() - 0.5) * 14;
+        p.vz = (Math.random() - 0.5) * 14;
+        p.alphaMul = 1;
+      }
+    }
+    else if (name === 'SOCCER_FORM') {
+      clearBlessing();
+      ballTrail.length = 0;
+      for (const p of particles) { p.sx = p.x; p.sy = p.y; p.sz = p.z; }
+      computeSoccerTargets();
+      soccerMix = 0;
+      lastBallPose = ballPose('FORM', 0);
+    }
+    else if (name === 'SOCCER_FLIGHT') {
+      for (const p of particles) { p.sx = p.x; p.sy = p.y; p.sz = p.z; }
+      ballTrail.length = 0;
+    }
+    else if (name === 'SOCCER_IMPACT') {
+      for (const p of particles) { p.sx = p.x; p.sy = p.y; p.sz = p.z; }
+      impactRotStart = rotY;
+      impactRotTarget = Math.round(rotY / (Math.PI * 2)) * (Math.PI * 2);
+    }
+    else if (name === 'SOCCER_BURST') {
+      const pose = lastBallPose;
+      soccerMix = 1;
+      for (const p of particles) {
+        p.sx = p.x; p.sy = p.y; p.sz = p.z;
+        const dx = p.x - pose.x, dy = p.y - pose.y, dz = p.z - pose.z + 60;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        p.bx = dx / len; p.by = dy / len; p.bz = dz / len;
+        // Let the ball clearly burst into a wider cloud of stars before they gather into the tree.
+        p.burstDistance = 120 + Math.random() * 260;
+      }
+    }
+    else if (name === 'TREE_FORM') {
+      ornamentReveal = 0; ringReveal = 0;
+      garlandAlpha = 0; garlandGrow = 0; decorT = 0;
+      soccerMix = 0;
+      for (const p of particles) {
+        p.sx = p.x; p.sy = p.y; p.sz = p.z;
+        p.startAlpha = p.alphaMul;
+      }
+      computeTreeTargets();
+      blessingTriggered = false;
+      launchPreludeFireworks();
+    }
+    else if (name === 'TREE_HOLD') {
+      decorT = 0; ringReveal = 0;
+      garlandAlpha = 1; garlandGrow = 0; ornamentReveal = 0;
+    }
+    else if (name === 'DISSOLVE') {
+      for (const p of particles) {
+        const len = Math.hypot(p.x, p.y, p.z) || 1;
+        const sp  = 45 + Math.random() * 110;
+        p.vx = (p.x / len) * sp + (Math.random() - 0.5) * 40;
+        p.vy = (p.y / len) * sp + (Math.random() - 0.5) * 40 - 15;
+        p.vz = (p.z / len) * sp + (Math.random() - 0.5) * 40;
+      }
+      scatterBlessing();
+    }
+    else if (name === 'REPLAY_TREE') {
+      clearBlessing();
+      for (const p of particles) { p.sx = p.x; p.sy = p.y; p.sz = p.z; }
+      computeTreeTargets();
+      blessingTriggered = false;
+      launchPreludeFireworks();
+    }
+  } catch(e) {
+    console.warn("Phase transition error", e);
+  }
+}
+
+/* ============================================================
+   粒子更新
+   ============================================================ */
+function placeBall(p, pose, k, swirl) {
+  const a = rotY + (swirl || 0);
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const lx = p.tx * ca - p.tz * sa;
+  const lz = p.tx * sa + p.tz * ca;
+  p.x = lerp(p.sx, pose.x + lx * pose.s, k);
+  p.y = lerp(p.sy, pose.y + p.ty * pose.s, k);
+  p.z = lerp(p.sz, pose.z + lz * pose.s, k);
+  // ★ 记录旋转后的球面法线，用于光照
+  p.ballNx = lx / 142;
+  p.ballNy = p.ty / 142;
+  p.ballNz = lz / 142;
+}
+function updateParticles(dt, prog) {
+  // ★★★ 关键修复：足球阶段 soccerMix 必须从 0 渐变到 1 ★★★
+  if (phase === 'SOCCER_FORM') {
+    soccerMix = easeInOutCubic(prog);
+  } else if (phase === 'SOCCER_BURST') {
+    soccerMix = 1 - easeInOutCubic(prog);
+  }
+
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    switch (phase) {
+      case 'INTRO': {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        p.alphaMul = 1;
+        break;
+      }
+      case 'SOCCER_FORM': {
+        const pose = ballPose('FORM', 0);
+        const e = easeInOutCubic(prog);
+        placeBall(p, pose, e, (1 - e) * 0.55 * p.spinDir);
+        p.alphaMul = 1;
+        lastBallPose = pose;
+        break;
+      }
+      case 'SOCCER_FLIGHT': {
+        const pose = ballPose('FLIGHT', prog);
+        placeBall(p, pose, 1, 0);
+        p.alphaMul = 1;
+        lastBallPose = pose;
+        break;
+      }
+      case 'SOCCER_IMPACT': {
+        const pose = ballPose('IMPACT', prog);
+        placeBall(p, pose, 1, 0);
+        p.alphaMul = 1;
+        lastBallPose = pose;
+        break;
+      }
+      case 'SOCCER_BURST': {
+        const e = easeOutCubic(prog);
+        const d = p.burstDistance * e;
+        p.x = p.sx + p.bx * d;
+        p.y = p.sy + p.by * d;
+        p.z = p.sz + p.bz * d * 0.12;
+        p.alphaMul = lerp(1, 0.62, e);
+        break;
+      }
+      case 'TREE_FORM': {
+        const normalizedY = clamp01((p.ty - TREE_TOP_Y) / TREE_H);
+        const progress = easeInOutCubic(prog);
+        const local = clamp01((progress - normalizedY) / 0.09);
+        const e = easeOutCubic(local);
+        const swirl = (1 - e) * 0.20 * p.spinDir;
+        const ca = Math.cos(swirl), sa = Math.sin(swirl);
+        const rx = p.tx * ca - p.tz * sa;
+        const rz = p.tx * sa + p.tz * ca;
+        const lift = Math.sin(Math.PI * local) * 3;
+        p.x = lerp(p.sx, rx, e);
+        p.y = lerp(p.sy, p.ty, e) + lift;
+        p.z = lerp(p.sz, rz, e);
+        const startA = p.startAlpha === undefined ? 0.30 : p.startAlpha;
+        const residual = startA * (1 - easeInOutCubic(clamp01(prog / 0.20))) * (1 - e);
+        const twinkle = 0.97 + 0.03 * Math.sin(time * 3.2 + p.twPhase);
+        p.alphaMul = Math.max(e, residual) * twinkle;
+        p.growthScale = lerp(0.99, 1, e);
+        break;
+      }
+      case 'TREE_HOLD':
+      case 'REPLAY_SHOW': {
+        p.alphaMul = 1;
+        break;
+      }
+      case 'DISSOLVE': {
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        const d = Math.exp(-1.1 * dt);
+        p.vx *= d; p.vz *= d;
+        p.vy = p.vy * d - 14 * dt;
+        p.alphaMul = lerp(1, 0.42, clamp01(prog));
+        break;
+      }
+      case 'IDLE': {
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        const d = Math.exp(-1.6 * dt);
+        p.vx *= d; p.vy *= d; p.vz *= d;
+        p.alphaMul = 0.42;
+        break;
+      }
+      case 'REPLAY_TREE': {
+        const e = easeInOutCubic(prog);
+        const a = Math.sin(Math.PI * e) * Math.PI * 2 * 1.15;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const x = lerp(p.sx, p.tx, e);
+        const y = lerp(p.sy, p.ty, e);
+        const z = lerp(p.sz, p.tz, e);
+        p.x = x * ca - z * sa;
+        p.y = y;
+        p.z = x * sa + z * ca;
+        p.alphaMul = lerp(0.42, 1, e);
+        break;
+      }
+    }
+  }
+}
+/* ============================================================
+   3D 投影
+   ============================================================ */
+function projectPoint(x, y, z, rot) {
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  const rx = x * cr - z * sr;
+  const rz = x * sr + z * cr;
+  const ry = y * COST - rz * SINT;
+  const rz2 = y * SINT + rz * COST;
+  const scale = FOV / (FOV + rz2);
+  return {
+    sx: cx + rx * scale * unit,
+    sy: cy + ry * scale * unit,
+    scale,
+    depth: rz2
+  };
+}
+/* ============================================================
+   足球拖尾
+   ============================================================ */
+const ballTrail = [];
+const ballTrailSprite = () => makeGlow('176, 214, 255', 0.55);
+let ballTrailGlow = null;
+function updateBallTrail() {
+  if (phase !== 'SOCCER_FLIGHT' && phase !== 'SOCCER_IMPACT') {
+    if (ballTrail.length && phase !== 'SOCCER_FORM') ballTrail.length = 0;
+    return;
+  }
+  const pose = lastBallPose;
+  const pj = projectPoint(pose.x, pose.y, pose.z, 0);
+  const r = 142 * pose.s * pj.scale * unit;
+  const speed = phase === 'SOCCER_IMPACT' ? 1.0 : clamp01(phaseProg * 1.35);
+  ballTrail.push({ x: pj.sx, y: pj.sy, r, a: 0.35 + 0.45 * speed });
+  while (ballTrail.length > 20) ballTrail.shift();
+}
+function drawBallTrail() {
+  if (!ballTrail.length) return;
+  if (!ballTrailGlow) ballTrailGlow = ballTrailSprite();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < ballTrail.length; i++) {
+    const tr = ballTrail[i];
+    const k = (i + 1) / ballTrail.length;
+    const rr = tr.r * (0.30 + 0.55 * k);
+    const a = tr.a * k * k * 0.30;
+    if (a < 0.01) continue;
+    ctx.globalAlpha = a;
+    ctx.drawImage(ballTrailGlow, tr.x - rr, tr.y - rr, rr * 2, rr * 2);
+  }
+  ctx.globalAlpha = 1;
+}
+/* ============================================================
+   烟花系统
+   ============================================================ */
+const fwParts = [];
+const rockets = [];
+let fwTimer = 0;
+function spawnSpark(x, y, vx, vy, col, life, size, grav, drag) {
+  // ★ 性能：上限从 3000 降到 1200
+  if (fwParts.length > 1200) return;
+  fwParts.push({
+    x, y, px: x, py: y,
+    vx, vy,
+    r: col[0], g: col[1], b: col[2],
+    life, maxLife: life, size,
+    grav: grav === undefined ? 52 : grav,
+    drag: drag === undefined ? 1.65 : drag,
+  });
+}
+function launchRocket(x, targetY, customCol, delay = 0, type = 'burst') {
+  rockets.push({
+    x0: x, y0: H + 12,
+    x1: x + (Math.random() - 0.5) * W * 0.06,
+    y1: targetY,
+    x, y: H + 12, px: x, py: H + 12,
+    t: -delay,
+    dur: 0.66 + Math.random() * 0.24,
+    color: customCol || FW_COLORS[(Math.random() * FW_COLORS.length) | 0],
+    type,
+  });
+}
+function explode(screenX, screenY, col, scale = 1.0, type = 'burst') {
+  const count = Math.floor((96 + Math.random() * 50) * scale);
+  const speed = (140 + Math.random() * 115) * scale;
+  for (let i = 0; i < count; i++) {
+    let a, sp, grav = 52, drag = 1.65, life;
+    if (type === 'ring') {
+      a  = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.18;
+      sp = speed * (0.80 + Math.random() * 0.38);
+      life = 1.0 + Math.random() * 0.9;
+    } else if (type === 'willow') {
+      a  = Math.random() * Math.PI * 2;
+      sp = speed * (0.35 + Math.random() * 0.75);
+      grav = 105; drag = 0.9;
+      life = 1.6 + Math.random() * 1.4;
+    } else if (type === 'palm') {
+      a  = Math.random() * Math.PI * 2;
+      sp = speed * (0.55 + Math.random() * 0.85);
+      life = 1.1 + Math.random() * 1.0;
+      grav = 60;
+    } else {
+      a  = Math.random() * Math.PI * 2;
+      sp = speed * (0.18 + Math.random() * 0.82);
+      life = 0.95 + Math.random() * 1.1;
+    }
+    const c = Math.random() < 0.22 ? [255, 255, 255] : col;
+    spawnSpark(screenX, screenY, Math.cos(a) * sp, Math.sin(a) * sp,
+               c, life, (0.9 + Math.random() * 1.2) * scale, grav, drag);
+  }
+  spawnSpark(screenX, screenY, 0, 0, [255, 255, 255], 0.22, 6 * scale, 0, 3);
+}
+function updateFireworks(dt) {
+  const enabled =
+    (phase === 'TREE_FORM' && phaseProg > 0.10) ||
+    (phase === 'TREE_HOLD') ||
+    (phase === 'DISSOLVE' && phaseProg < 0.55) ||
+    (phase === 'REPLAY_TREE' && phaseProg > 0.10) ||
+    (phase === 'REPLAY_SHOW');
+  if (enabled) {
+    fwTimer -= dt;
+    if (fwTimer <= 0) {
+      // ★ 性能：间隔拉长
+      fwTimer = 0.42 + Math.random() * 0.55;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const x = cx + side * W * (0.16 + Math.random() * 0.34);
+      const y = H * (0.06 + Math.random() * 0.42);
+      const types = ['burst', 'ring', 'willow', 'palm'];
+      launchRocket(x, y, null, 0, types[(Math.random() * types.length) | 0]);
+      if (Math.random() < 0.42) {
+        const side2 = -side;
+        launchRocket(cx + side2 * W * (0.20 + Math.random() * 0.30),
+                     H * (0.05 + Math.random() * 0.35), null,
+                     0.10 + Math.random() * 0.2,
+                     types[(Math.random() * types.length) | 0]);
+      }
+    }
+  }
+  for (let i = rockets.length - 1; i >= 0; i--) {
+    const r = rockets[i];
+    r.t += dt;
+    if (r.t < 0) continue;
+    r.px = r.x; r.py = r.y;
+    const k = clamp01(r.t / r.dur);
+    const e = easeOutQuad(k);
+    r.x = lerp(r.x0, r.x1, e);
+    r.y = lerp(r.y0, r.y1, e);
+    if (k >= 1) { explode(r.x, r.y, r.color, 1.05, r.type); rockets.splice(i, 1); }
+  }
+  let w = 0;
+  for (let i = 0; i < fwParts.length; i++) {
+    const s = fwParts[i];
+    s.px = s.x; s.py = s.y;
+    s.x += s.vx * dt; s.y += s.vy * dt;
+    s.vy += s.grav * dt;
+    const d = Math.exp(-s.drag * dt);
+    s.vx *= d; s.vy *= d;
+    s.life -= dt;
+    if (s.life > 0) fwParts[w++] = s;
+  }
+  fwParts.length = w;
+}
+/* ============================================================
+   彩带
+   ============================================================ */
+const GARLAND_SPECS = [
+  { a0: 0.35, turns: 3.30, hTop: 0.07, hBot: 0.945, w: 4.4, alpha: 0.94, ph: 0.0, sway: 1.0,
+    colA: [255, 196, 96], colB: [255, 236, 186] },
+  { a0: 2.60, turns: 2.55, hTop: 0.12, hBot: 0.870, w: 3.6, alpha: 0.80, ph: 2.3, sway: -0.8,
+    colA: [150, 196, 240], colB: [214, 236, 255] },
+  { a0: 1.55, turns: 1.95, hTop: 0.20, hBot: 0.760, w: 2.8, alpha: 0.64, ph: 4.5, sway: 0.6,
+    colA: [255, 222, 164], colB: [255, 244, 216] },
+];
+let garlandAlpha = 0;
+let garlandGrow = 0;
+const garBack = [];
+const garFront = [];
+const garHeads = [];
+function buildGarlands() {
+  garBack.length = 0;
+  garFront.length = 0;
+  garHeads.length = 0;
+  if (garlandAlpha < 0.015 || !W) return;
+  let rot = rotY;
+  // ★ 性能：段数 150 → 110
+  const SEG = 110;
+  for (let gi = 0; gi < GARLAND_SPECS.length; gi++) {
+    const g = GARLAND_SPECS[gi];
+    const grow = clamp01((garlandGrow - gi * 0.14) / 0.62);
+    if (grow <= 0.002) continue;
+    const segN = Math.max(2, Math.round(SEG * grow));
+    const pts = [];
+    for (let i = 0; i <= segN; i++) {
+      const t = i / SEG;
+      const h = lerp(g.hTop, g.hBot, t);
+      const ang = g.a0 + t * g.turns * Math.PI * 2 + Math.sin(time * 0.85 + g.ph) * 0.010;
+      const rr  = TREE_R * h * (0.935 + 0.010 * Math.sin(time * 1.15 + t * 13.0 + g.ph));
+      const x = rr * Math.cos(ang);
+      const z = rr * Math.sin(ang);
+      const turnPos = (t * g.turns) % 1;
+      const sag = Math.sin(Math.PI * turnPos) * TREE_H * 0.021 * g.sway;
+      const y = TREE_TOP_Y + h * TREE_H + sag + Math.sin(t * 8.0 - time * 1.5 + g.ph) * 1.4;
+      const pj = projectPoint(x, y, z, rot);
+      pts.push({ x: pj.sx, y: pj.sy, d: pj.depth, hw: g.w * pj.scale * unit * 0.5 });
+    }
+    let side = pts[0].d > 0 ? 1 : -1;
+    let run  = [pts[0]];
+    const runs = [];
+    for (let i = 1; i < pts.length; i++) {
+      const s = pts[i].d > 0 ? 1 : -1;
+      run.push(pts[i]);
+      if (s !== side) { runs.push({ side, list: run }); run = [pts[i]]; side = s; }
+    }
+    runs.push({ side, list: run });
+    const mix = 0.28 + 0.30 * Math.sin(time * 0.5 + gi * 2.1);
+    const col = [
+      lerp(g.colA[0], g.colB[0], mix),
+      lerp(g.colA[1], g.colB[1], mix),
+      lerp(g.colA[2], g.colB[2], mix),
+    ];
+    for (const R of runs) {
+      const list = R.list;
+      if (list.length < 2) continue;
+      const seg = [];
+      let minY = 1e9, maxY = -1e9;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i > 0 ? i - 1 : 0];
+        const b = list[i < list.length - 1 ? i + 1 : list.length - 1];
+        let dx = b.x - a.x, dy = b.y - a.y;
+        const L = Math.hypot(dx, dy) || 1;
+        dx /= L; dy /= L;
+        const s = list[i];
+        seg.push({ x: s.x, y: s.y, nx: -dy, ny: dx, hw: s.hw });
+        if (s.y < minY) minY = s.y;
+        if (s.y > maxY) maxY = s.y;
+      }
+      let dSum = 0;
+      for (const s of list) dSum += s.d;
+      const dAvg = dSum / list.length;
+      const front = clamp01((200 - dAvg) / 380);
+      (R.side > 0 ? garBack : garFront).push({
+        seg, minY, maxY, col, k: 0.30 + 0.70 * front, a: g.alpha,
+      });
+    }
+    if (grow < 0.999) {
+      const last = pts[pts.length - 1];
+      if (last) garHeads.push({ x: last.x, y: last.y, d: last.d, gi });
+    }
+  }
+}
+function updateGarlands(dt) {
+  let target = 0;
+  if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') target = 1;
+  else if (phase === 'DISSOLVE') target = Math.max(0, 1 - phaseProg / 0.32);
+  garlandAlpha += (target - garlandAlpha) * Math.min(1, dt * 7);
+  if (Math.abs(target - garlandAlpha) < 0.004) garlandAlpha = target;
+  if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') {
+    garlandGrow = clamp01((decorT - 0.95) / 0.80);
+  }
+  buildGarlands();
+}
+/* ============================================================
+   "Be Happy Every Day" 祝福文字
+   ============================================================ */
+const TEXT_WORDS = ['Be', 'Happy', 'Every', 'Day'];
+let textWords = null;
+const blessingParts = [];
+const blessingRockets = [];
+let blessingState = 'off';
+let blessingAlpha = 0;
+let blessingWriteT = 0;
+let blessingHoldT = 0;
+let blessShock = null;
+let shockGlow = null, sweepGlow = null;
+let textHalfW = 1;
+let textMidY = -300;
+function measureWordWidths(g, words) {
+  const ws = words.map(w => g.measureText(w).width);
+  const spaceW = g.measureText(' ').width * 1.35;
+  return { ws, spaceW };
+}
+function sampleBlessingText() {
+  const CW = 2300, CH = 480;
+  const c = document.createElement('canvas');
+  c.width = CW; c.height = CH;
+  const g = c.getContext('2d');
+  const FONT = '400 196px "Parisienne", "Allura", cursive';
+  g.font = FONT;
+  g.fillStyle = '#fff'; g.strokeStyle = '#fff';
+  g.lineWidth = 3.2;
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  const { ws, spaceW } = measureWordWidths(g, TEXT_WORDS);
+  const totalW = ws.reduce((a, b) => a + b, 0) + spaceW * (TEXT_WORDS.length - 1);
+  const startX = (CW - totalW) / 2;
+  const baseY = CH / 2;
+  const ranges = [];
+  let xCursor = startX;
+  for (let i = 0; i < TEXT_WORDS.length; i++) {
+    g.lineWidth = 3.0;
+    g.strokeText(TEXT_WORDS[i], xCursor, baseY);
+    g.fillText(TEXT_WORDS[i], xCursor, baseY);
+    ranges.push([xCursor - 6, xCursor + ws[i] + 6]);
+    xCursor += ws[i] + spaceW;
+  }
+  const data = g.getImageData(0, 0, CW, CH).data;
+  const raw = [];
+  const step = 2;
+  for (let y = 0; y < CH; y += step) {
+    for (let x = 0; x < CW; x += step) {
+      if (data[(y * CW + x) * 4 + 3] > 110) raw.push([x, y]);
+    }
+  }
+  if (!raw.length) return null;
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  for (const [x, y] of raw) {
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  const bw = Math.max(1, maxX - minX);
+  const bh = Math.max(1, maxY - minY);
+  if (raw.length < 500 || bw < 500 || bh < bw * 0.07) return null;
+  const targetWidth = Math.min(900, (W * 0.80) / unit);
+  const sc = targetWidth / bw;
+  const bcy = (minY + maxY) / 2;
+  const targetY = -318;
+  const MAXP = 3400;
+  const groups = TEXT_WORDS.map(() => []);
+  for (const [x, y] of raw) {
+    for (let i = 0; i < ranges.length; i++) {
+      if (x >= ranges[i][0] && x <= ranges[i][1]) { groups[i].push([x, y]); break; }
+    }
+  }
+  const totalRaw = groups.reduce((a, g) => a + g.length, 0) || 1;
+  const out = [];
+  groups.forEach((pts, i) => {
+    const cap = Math.max(260, Math.round(MAXP * pts.length / totalRaw));
+    let list = pts;
+    if (pts.length > cap) {
+      list = [];
+      const stride = pts.length / cap;
+      for (let k = 0; k < cap; k++) list.push(pts[(k * stride) | 0]);
+    }
+    const mapped = list.map(([x, y]) => ({
+      x: (x - CW / 2) * sc,
+      y: targetY + (y - bcy) * sc,
+    }));
+    if (!mapped.length) return;
+    mapped.sort((a, b) => a.x - b.x);
+    let sumX = 0, sumY = 0;
+    for (const p of mapped) { sumX += p.x; sumY += p.y; }
+    out.push({
+      pts: mapped, cx: sumX / mapped.length, cy: sumY / mapped.length,
+      w: ranges[i][1] - ranges[i][0], index: i,
+    });
+  });
+  textHalfW = targetWidth / 2;
+  let yMin = 1e9, yMax = -1e9;
+  for (const w of out) {
+    for (const q of w.pts) { if (q.y < yMin) yMin = q.y; if (q.y > yMax) yMax = q.y; }
+  }
+  if (yMin < 1e9) textMidY = (yMin + yMax) / 2;
+  return out;
+}
+function makeBlessingRocket() {
+  const worldY0 = (H + 60 - cy) / unit;
+  return {
+    x0: 0, y0: worldY0, x1: 0, y1: textMidY,
+    x: 0, y: worldY0, px: 0, py: worldY0, t: 0, dur: 0.94,
+  };
+}
+function startBlessing() {
+  if (!textWords) textWords = sampleBlessingText();
+  if (!textWords || !textWords.length) return false;
+  blessingParts.length = 0;
+  blessingRockets.length = 0;
+  blessingAlpha = 1;
+  blessingState = 'fire';
+  blessingWriteT = 0;
+  blessingHoldT = 0;
+  blessShock = null;
+  blessingRockets.push(makeBlessingRocket());
+  return true;
+}
+const BLESS_WRITE_SPAN  = 0.60;
+const BLESS_TOTAL_WRITE = 1.18;
+function burstBlessing(r) {
+  const sx = cx + r.x * unit;
+  const sy = cy + r.y * unit;
+  blessShock = { x: sx, y: sy, t: 0 };
+  explode(sx, sy, [195, 235, 255], 1.7, 'burst');
+  explode(sx - W * 0.105, sy - H * 0.030, [255, 240, 205], 0.70, 'ring');
+  explode(sx + W * 0.110, sy + H * 0.022, [228, 212, 255], 0.70, 'ring');
+  const cols = [[255, 206, 128], [255, 226, 168], [255, 245, 214]];
+  const all = [];
+  for (const w of textWords) for (const pt of w.pts) all.push(pt);
+  all.sort((a, b) => a.x - b.x);
+  const nAll = all.length;
+  for (let i = 0; i < nAll; i++) {
+    const pt = all[i];
+    const dx = pt.x - r.x, dy = pt.y - r.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist, uy = dy / dist;
+    const a0 = Math.random() * Math.PI * 2;
+    const rr0 = Math.random() * 30;
+    const sx0 = r.x + Math.cos(a0) * rr0;
+    const sy0 = r.y + Math.sin(a0) * rr0;
+    const bulge = 34 + dist * 0.52;
+    const mx = r.x + ux * bulge + (Math.random() - 0.5) * 14;
+    const my = r.y + uy * bulge - 8 + (Math.random() - 0.5) * 14;
+    blessingParts.push({
+      sx: sx0, sy: sy0, mx, my, tx: pt.x, ty: pt.y,
+      x: sx0, y: sy0, vx: 0, vy: 0, t: 0,
+      delay: (i / Math.max(1, nAll - 1)) * BLESS_WRITE_SPAN,
+      dur: 0.34 + Math.random() * 0.22,
+      size: 0.92 + Math.random() * 0.55,
+      sprite: getSprite(cols[(Math.random() * cols.length) | 0]),
+      ph: Math.random() * Math.PI * 2,
+      glow: (i % 8 === 0) ? 1 : 0,
+    });
+  }
+}
+function scatterBlessing() {
+  if (blessingState === 'fire' || blessingState === 'write' || blessingState === 'hold') {
+    blessingState = 'scatter';
+    for (const p of blessingParts) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 25 + Math.random() * 65;
+      p.vx = Math.cos(a) * sp;
+      p.vy = Math.sin(a) * sp - 12;
+    }
+  }
+}
+function updateBlessing(dt) {
+  if (blessingState === 'off') return;
+  if (blessShock) {
+    blessShock.t += dt;
+    if (blessShock.t > 0.95) blessShock = null;
+  }
+  if (blessingState === 'scatter') {
+    blessingAlpha -= dt * 0.62;
+    for (const p of blessingParts) {
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= Math.exp(-1.2 * dt);
+      p.vy *= Math.exp(-1.2 * dt);
+    }
+    if (blessingAlpha <= 0) {
+      blessingAlpha = 0;
+      blessingState = 'off';
+      blessingParts.length = 0;
+      blessingRockets.length = 0;
+    }
+    return;
+  }
+  for (let i = blessingRockets.length - 1; i >= 0; i--) {
+    const r = blessingRockets[i];
+    r.px = r.x; r.py = r.y;
+    r.t += dt;
+    const k = clamp01(r.t / r.dur);
+    const e = easeOutQuad(k);
+    r.x = lerp(r.x0, r.x1, e);
+    r.y = lerp(r.y0, r.y1, e);
+    if (k >= 1) {
+      burstBlessing(r);
+      blessingRockets.splice(i, 1);
+      if (blessingState === 'fire' && blessingRockets.length === 0) {
+        blessingState = 'write';
+        blessingWriteT = 0;
+      }
+    }
+  }
+  if (blessingState === 'write') {
+    blessingWriteT += dt;
+    if (blessingWriteT > BLESS_TOTAL_WRITE) { blessingState = 'hold'; blessingHoldT = 0; }
+  } else if (blessingState === 'hold') {
+    blessingHoldT += dt;
+  }
+  for (const p of blessingParts) {
+    p.t += dt;
+    const k = clamp01((p.t - p.delay) / p.dur);
+    if (k <= 0) { p.x = p.sx; p.y = p.sy; continue; }
+    const e = easeOutCubic(k);
+    const ab = 1 - e;
+    p.x = ab * ab * p.sx + 2 * ab * e * p.mx + e * e * p.tx;
+    p.y = ab * ab * p.sy + 2 * ab * e * p.my + e * e * p.ty;
+  }
+}
+function clearBlessing() {
+  blessingState = 'off';
+  blessingAlpha = 0;
+  blessingParts.length = 0;
+  blessingRockets.length = 0;
+  blessShock = null;
+}
+/* ============================================================
+   渲染
+   ============================================================ */
+function drawAmbient() {
+  const breath = 0.82 + 0.18 * Math.sin(time * 0.75);
+  ctx.globalCompositeOperation = 'lighter';
+  const s1 = Math.min(W, H) * 1.45;
+  ctx.globalAlpha = 0.55 * breath;
+  ctx.drawImage(glowBlue, cx - s1 / 2, cy + unit * 70 - s1 / 2, s1, s1);
+  const s2 = Math.min(W, H) * 1.10;
+  ctx.globalAlpha = 0.42 * breath;
+  ctx.drawImage(glowViolet, cx - s2 / 2, cy - unit * 50 - s2 / 2, s2, s2);
+  ctx.globalAlpha = 1;
+}
+function drawBokeh() {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const b of bokeh) {
+    const y = b.y + Math.sin(time * 0.25 + b.ph) * 12;
+    ctx.globalAlpha = b.a * (0.8 + 0.2 * Math.sin(time * 0.4 + b.ph));
+    const s = b.r * 2;
+    ctx.drawImage(b.sprite, b.x - b.r, y - b.r, s, s);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawBgStars() {
+  ctx.globalCompositeOperation = 'source-over';
+  for (const s of bgStars) {
+    const tw = 0.4 + 0.6 * Math.sin(driftT * s.speed + s.phase);
+    const al = Math.min(1, s.alpha * tw);
+    const rr = s.r;
+    ctx.globalAlpha = al;
+    if (s.isCross && tw > 0.66) {
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(s.x - rr * 3, s.y);
+      ctx.lineTo(s.x + rr * 3, s.y);
+      ctx.moveTo(s.x, s.y - rr * 3);
+      ctx.lineTo(s.x, s.y + rr * 3);
+      ctx.stroke();
+    }
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, rr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawFireworks() {
+  for (const r of rockets) {
+    if (r.t < 0) continue;
+    ctx.globalAlpha = 0.95;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, 1.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.moveTo(r.x, r.y);
+    ctx.lineTo(r.x - (r.x - r.px) * 3.5, r.y + 26);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = `rgb(${r.color[0]},${r.color[1]},${r.color[2]})`;
+    ctx.stroke();
+  }
+  for (const s of fwParts) {
+    const k = s.life / s.maxLife;
+    const a = k * k * 0.95;
+    if (a < 0.02) continue;
+    ctx.globalAlpha = a * 0.62;
+    ctx.strokeStyle = `rgb(${s.r},${s.g},${s.b})`;
+    ctx.lineWidth = s.size * 1.05;
+    ctx.beginPath();
+    ctx.moveTo(s.px, s.py);
+    ctx.lineTo(s.x, s.y);
+    ctx.stroke();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = `rgb(${s.r},${s.g},${s.b})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.size * 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ★★★ 改进：足球阶段分两遍绘制，暗区用 source-over 形成真黑面 ★★★ */
+const BALL_LIGHT = [-0.35, -0.55, 0.76];
+
+function drawParticles() {
+  let currentRot = rotY;
+  if (phase === 'INTRO' || phase === 'SOCCER_FORM' || phase === 'SOCCER_FLIGHT' ||
+      phase === 'SOCCER_IMPACT' || phase === 'SOCCER_BURST') currentRot = 0;
+
+  let ballSpriteScale = 1;
+  if (phase === 'SOCCER_FORM' || phase === 'SOCCER_FLIGHT' || phase === 'SOCCER_IMPACT') {
+    ballSpriteScale = lastBallPose.s;
+  } else if (phase === 'SOCCER_BURST') {
+    ballSpriteScale = lerp(lastBallPose.s, TREE_POINT_SCALE, easeOutCubic(phaseProg));
+  }
+
+  const isBallPhase = phase === 'SOCCER_FORM' || phase === 'SOCCER_FLIGHT' ||
+                      phase === 'SOCCER_IMPACT' || phase === 'SOCCER_BURST';
+  const mix = isBallPhase ? soccerMix : 0;
+
+  // ---- 第一遍：亮区 + 所有非足球粒子（lighter） ----
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    const pp = projectPoint(p.x, p.y, p.z, currentRot);
+    if (pp.scale <= 0.04 || pp.scale > 6) continue;
+    let sx = pp.sx, sy = pp.sy;
+    if (phase === 'SOCCER_IMPACT') { sx += camShakeX; sy += camShakeY; }
+    if (sx < -120 || sx > W + 120 || sy < -120 || sy > H + 120) continue;
+
+    const dpt = clamp01((pp.depth + 190) / 380);
+    const depthA = 1.0 - 0.52 * dpt;
+    let a, sz;
+    if (p.role === 'rim') {
+      const tw = 0.55 + 0.45 * Math.pow(Math.sin(time * (p.twSpeed * 0.55) + p.twPhase), 2);
+      a = depthA * p.baseAlpha * (0.85 + 0.45 * tw) * p.alphaMul;
+      sz = p.size * pp.scale * unit * 1.9;
+    } else if (p.role === 'light' || p.role === 'tip') {
+      const tw = 0.18 + 0.82 * Math.pow(Math.sin(time * p.twSpeed + p.twPhase), 2);
+      a = depthA * p.baseAlpha * tw * p.alphaMul;
+      sz = p.size * pp.scale * unit * (p.role === 'tip' ? 2.1 : 1.75);
+    } else if (p.role === 'dust') {
+      const tw = 0.5 + 0.5 * Math.sin(time * p.twSpeed + p.twPhase);
+      a = depthA * p.baseAlpha * 0.55 * (0.35 + 0.65 * tw) * p.alphaMul;
+      sz = p.size * pp.scale * unit * 1.7;
+    } else {
+      const tw = 0.72 + 0.28 * Math.sin(time * p.twSpeed + p.twPhase);
+      a = depthA * p.baseAlpha * tw * p.alphaMul;
+      sz = p.size * pp.scale * unit * 1.85;
+    }
+    sz *= ballSpriteScale;
+
+    if (phase === 'SOCCER_IMPACT') {
+      a *= 1 - 0.34 * clamp01((phaseProg - 0.50) / 0.50);
+    }
+    if (phase === 'TREE_FORM' || phase === 'TREE_HOLD' ||
+        phase === 'REPLAY_TREE' || phase === 'REPLAY_SHOW') {
+      sz *= TREE_POINT_SCALE * (phase === 'TREE_FORM' ? (p.growthScale || 1) : 1);
+    }
+
+    // ★ 足球光照
+    if (mix > 0) {
+      const dot = (p.ballNx || 0) * BALL_LIGHT[0] + (p.ballNy || 0) * BALL_LIGHT[1] + (p.ballNz || 0) * BALL_LIGHT[2];
+      a *= lerp(1, 0.34 + 0.66 * Math.max(0, dot), mix);
+    }
+    if (p.shellMul && p.shellMul !== 1) a *= p.shellMul;
+    if (a < 0.015) continue;
+
+    // 底层星星：暗区快速淡出
+    const baseW = p.soccerDark ? (1 - mix) * (1 - mix) : (1 - mix);
+    if (baseW > 0.002) {
+      ctx.globalAlpha = Math.min(1, a * baseW);
+      ctx.drawImage(p.sprite, sx - sz, sy - sz, sz * 2, sz * 2);
+    }
+    // 亮区足球贴图
+    if (!p.soccerDark && mix > 0.002) {
+      ctx.globalAlpha = Math.min(1, a * mix);
+      ctx.drawImage(p.soccerSprite, sx - sz, sy - sz, sz * 2, sz * 2);
+    }
+  }
+
+  // ---- 第二遍：暗区五边形（source-over 形成真黑面） ----
+  if (mix > 0.01) {
+    ctx.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      if (!p.soccerDark) continue;
+      const pp = projectPoint(p.x, p.y, p.z, currentRot);
+      if (pp.scale <= 0.04 || pp.scale > 6) continue;
+      let sx = pp.sx, sy = pp.sy;
+      if (phase === 'SOCCER_IMPACT') { sx += camShakeX; sy += camShakeY; }
+      if (sx < -120 || sx > W + 120 || sy < -120 || sy > H + 120) continue;
+
+      const dpt = clamp01((pp.depth + 190) / 380);
+      let a = (1.0 - 0.52 * dpt) * p.baseAlpha * p.alphaMul;
+      let sz = p.size * pp.scale * unit * 1.85 * ballSpriteScale;
+      const dot = (p.ballNx || 0) * BALL_LIGHT[0] + (p.ballNy || 0) * BALL_LIGHT[1] + (p.ballNz || 0) * BALL_LIGHT[2];
+      a *= 0.34 + 0.66 * Math.max(0, dot);
+      if (a < 0.015) continue;
+      ctx.globalAlpha = Math.min(1, a * mix);
+      ctx.drawImage(p.soccerSprite, sx - sz, sy - sz, sz * 2, sz * 2);
+    }
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'lighter';
+}
+/* --- 树顶星星（去掉 shadowBlur，用双层模拟光晕） --- */
+function drawTopStar() {
+  if (starAlpha <= 0.01) return;
+  let currentRot = rotY;
+  if (phase === 'INTRO') currentRot = 0;
+  const tip = projectPoint(0, TREE_TOP_Y - 16, 0, currentRot);
+  const sx = tip.sx, sy = tip.sy;
+  const breath = 0.92 + 0.08 * Math.sin(time * 3.0);
+  const outerR = 15 * unit * breath * tip.scale;
+  const innerR = outerR * 0.52;
+  const haloR  = 36 * unit * tip.scale;
+  const grd = ctx.createRadialGradient(sx, sy, 0, sx, sy, haloR);
+  grd.addColorStop(0,    `rgba(255, 248, 220, ${0.44 * starAlpha})`);
+  grd.addColorStop(0.45, `rgba(160, 215, 255, ${0.17 * starAlpha})`);
+  grd.addColorStop(1,    'rgba(80, 150, 220, 0)');
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = grd;
+  ctx.fillRect(sx - haloR, sy - haloR, haloR * 2, haloR * 2);
+
+  const drawStarShape = (scale, alphaMul, col) => {
+    const OR = outerR * scale, IR = innerR * scale;
+    ctx.beginPath();
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const r = (i % 2 === 0) ? OR : IR;
+      const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+      pts.push({ x: sx + Math.cos(angle) * r, y: sy + Math.sin(angle) * r });
+    }
+    // Quadratic corners round off the long, sharp points of the star.
+    const firstMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+    ctx.moveTo(firstMid.x, firstMid.y);
+    for (let i = 1; i <= pts.length; i++) {
+      const p = pts[i % pts.length];
+      const next = pts[(i + 1) % pts.length];
+      ctx.quadraticCurveTo(p.x, p.y, (p.x + next.x) / 2, (p.y + next.y) / 2);
+    }
+    ctx.closePath();
+    ctx.globalAlpha = starAlpha * alphaMul;
+    ctx.fillStyle = col;
+    ctx.fill();
+  };
+  // 光晕层（代替 shadowBlur）
+  drawStarShape(1.35, 0.20, 'rgba(200, 238, 255, 1)');
+  drawStarShape(1.0, 1.0, '#FFFDF5');
+  drawStarShape(0.55, 1.0, '#FFFFFF');
+  ctx.globalAlpha = 1;
+}
+/* --- 祝福文字渲染 --- */
+function drawBlessing() {
+  if (blessingAlpha <= 0.01 && !blessShock) return;
+  ctx.globalCompositeOperation = 'lighter';
+  for (const r of blessingRockets) {
+    const sx = cx + r.x * unit;
+    const sy = cy + r.y * unit;
+    const psx = cx + r.px * unit;
+    const psy = cy + r.py * unit;
+    const dx = sx - psx, dy = sy - psy;
+    ctx.globalAlpha = blessingAlpha * 0.34;
+    ctx.strokeStyle = 'rgba(190, 232, 255, 1)';
+    ctx.lineWidth = 2.0 * unit;
+    ctx.beginPath();
+    ctx.moveTo(sx - dx * 1.35, sy - dy * 1.35);
+    ctx.lineTo(sx, sy);
+    ctx.stroke();
+    ctx.globalAlpha = blessingAlpha;
+    ctx.fillStyle = '#FFFDF6';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.6 * unit, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (blessShock) {
+    if (!shockGlow) shockGlow = makeGlow('190, 232, 255', 0.5);
+    const k = clamp01(blessShock.t / 0.85);
+    const fade = (1 - k) * (1 - k);
+    const rad = (70 + easeOutCubic(k) * 360) * unit;
+    ctx.globalAlpha = fade * 0.55 * blessingAlpha;
+    ctx.drawImage(shockGlow, blessShock.x - rad, blessShock.y - rad, rad * 2, rad * 2);
+    ctx.globalAlpha = fade * 0.16 * blessingAlpha;
+    ctx.strokeStyle = 'rgba(205, 238, 255, 1)';
+    ctx.lineWidth = 1.1 * unit;
+    ctx.beginPath();
+    ctx.arc(blessShock.x, blessShock.y, rad * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    const fk = clamp01(blessShock.t / 0.26);
+    if (fk < 1) {
+      const rr = (58 * (1 - fk) + 14) * unit;
+      const grd = ctx.createRadialGradient(blessShock.x, blessShock.y, 0, blessShock.x, blessShock.y, rr);
+      grd.addColorStop(0, `rgba(255,255,255,${0.9 * (1 - fk)})`);
+      grd.addColorStop(0.4, `rgba(210,240,255,${0.4 * (1 - fk)})`);
+      grd.addColorStop(1, 'rgba(140,200,255,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = grd;
+      ctx.fillRect(blessShock.x - rr, blessShock.y - rr, rr * 2, rr * 2);
+    }
+  }
+  if (blessingState === 'write') {
+    if (!sweepGlow) sweepGlow = makeGlow('196, 234, 255', 0.5);
+    const p = clamp01(blessingWriteT / BLESS_TOTAL_WRITE);
+    const gx = cx + (-textHalfW - 40 + p * (textHalfW * 2 + 80)) * unit;
+    const bw = 118 * unit, bh = 210 * unit;
+    ctx.globalAlpha = blessingAlpha * Math.sin(Math.PI * p) * 0.38;
+    ctx.drawImage(sweepGlow, gx - bw / 2, cy + textMidY * unit - bh / 2, bw, bh);
+  }
+  const sweepActive = blessingState === 'hold' && blessingHoldT < 1.5;
+  const sweepX = sweepActive ? -textHalfW + (blessingHoldT / 1.5) * textHalfW * 2.1 : -1e9;
+  for (const p of blessingParts) {
+    const sx = cx + p.x * unit;
+    const sy = cy + p.y * unit;
+    if (sx < -60 || sx > W + 60) continue;
+    const k = clamp01((p.t - p.delay) / p.dur);
+    const landed = p.t >= p.delay + p.dur;
+    const tw = 0.86 + 0.14 * Math.sin(time * 4.2 + p.ph);
+    let a = blessingAlpha * tw * (landed ? 1 : easeOutQuad(k) * 0.95);
+    if (sweepActive && landed) {
+      const d = Math.abs(p.x - sweepX);
+      a = Math.min(1.4, a + Math.exp(-(d * d) / (2 * 34 * 34)) * 0.9);
+    }
+    if (a < 0.02) continue;
+    const sz = p.size * 2.15 * unit;
+    ctx.globalAlpha = Math.min(1, a);
+    ctx.drawImage(p.sprite, sx - sz, sy - sz, sz * 2, sz * 2);
+  }
+  ctx.globalAlpha = 1;
+}
+/* --- 树体 --- */
+function drawTreeBody() {
+  let a = 0;
+  if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') a = easeOutCubic(clamp01(decorT / 0.45));
+  if (a <= 0.01) return;
+  let rot = rotY;
+  const apex = projectPoint(0, TREE_TOP_Y + 2, 0, rot);
+  const base = [];
+  for (let i = 0; i <= 40; i++) {
+    const ang = (i / 40) * Math.PI * 2;
+    base.push(projectPoint(
+      TREE_R * 0.97 * Math.cos(ang),
+      TREE_TOP_Y + TREE_H * 0.995,
+      TREE_R * 0.97 * Math.sin(ang),
+      rot
+    ));
+  }
+  const topY = apex.sy, botY = base[0].sy;
+  const grd = ctx.createLinearGradient(0, topY, 0, botY + 20 * unit);
+  grd.addColorStop(0.00, 'rgba(120, 185, 225, 0.19)');
+  grd.addColorStop(0.35, 'rgba(70, 140, 190, 0.21)');
+  grd.addColorStop(0.72, 'rgba(40, 95, 145, 0.22)');
+  grd.addColorStop(1.00, 'rgba(24, 62, 104, 0.13)');
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = a;
+  ctx.fillStyle = grd;
+  ctx.beginPath();
+  ctx.moveTo(apex.sx, apex.sy);
+  for (const b of base) ctx.lineTo(b.sx, b.sy);
+  ctx.lineTo(apex.sx, apex.sy);
+  ctx.closePath();
+  ctx.fill();
+  for (let si = 1; si <= 2; si++) {
+    const rs = SHELL_RS[si], hs = SHELL_HS[si];
+    const tp = projectPoint(0, shellTopY(si) + 2, 0, rot);
+    const ring = [];
+    for (let i = 0; i <= 40; i++) {
+      const ang = (i / 40) * Math.PI * 2;
+      ring.push(projectPoint(
+        TREE_R * rs * 0.97 * Math.cos(ang),
+        shellTopY(si) + TREE_H * hs * 0.99,
+        TREE_R * rs * 0.97 * Math.sin(ang),
+        rot
+      ));
+    }
+    const g3 = ctx.createLinearGradient(0, tp.sy, 0, ring[0].sy);
+    g3.addColorStop(0.00, 'rgba(150, 200, 240, 0.15)');
+    g3.addColorStop(0.62, 'rgba(45, 105, 160, 0.17)');
+    g3.addColorStop(1.00, 'rgba(18, 48, 88, 0.16)');
+    ctx.globalAlpha = a * (si === 1 ? 0.85 : 0.62);
+    ctx.fillStyle = g3;
+    ctx.beginPath();
+    ctx.moveTo(tp.sx, tp.sy);
+    for (const b of ring) ctx.lineTo(b.sx, b.sy);
+    ctx.lineTo(tp.sx, tp.sy);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalAlpha = a;
+  const footR = base[0].scale * TREE_R * 1.15 * unit;
+  const footY = botY;
+  const grd2 = ctx.createRadialGradient(cx, footY, 0, cx, footY, footR * 1.6);
+  grd2.addColorStop(0, `rgba(90, 150, 200, ${0.10 * a})`);
+  grd2.addColorStop(0.55, `rgba(50, 105, 155, ${0.05 * a})`);
+  grd2.addColorStop(1, 'rgba(20, 50, 90, 0)');
+  ctx.fillStyle = grd2;
+  ctx.fillRect(cx - footR * 2, footY - footR * 1.2, footR * 4, footR * 2.4);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'lighter';
+}
+/* --- 灯圈 --- */
+const ringBack = [], ringFront = [];
+function tierAlpha() {
+  if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') return 1;
+  return 0;
+}
+function buildTreeRings() {
+  ringBack.length = 0;
+  ringFront.length = 0;
+  const a = tierAlpha();
+  if (a <= 0.02) return;
+  let rot = rotY;
+  // ★ 性能：SEG 44 → 30
+  const SEG = 30;
+  const RING_ALPHA = [1.0, 0.5, 0.36];
+  for (let si = 0; si < 3; si++) {
+    if (RING_ALPHA[si] <= 0) continue;
+    const shR = SHELL_RS[si], shH = SHELL_HS[si], shY = shellTopY(si);
+    const RT = si === 0 ? TIERS : 4;
+    for (let ti = 1; ti <= RT; ti++) {
+      const h = ti / RT;
+      const rr = TREE_R * shR * h * 0.90 * (si === 0 ? 1 : 0.99);
+      const yy = shY + h * TREE_H * shH - 1.5;
+      const stagger = clamp01((ringReveal * 1.30 - (ti / RT) * 0.22) / 0.58);
+      if (stagger <= 0.001) continue;
+      const pts = [];
+      for (let i = 0; i <= SEG; i++) {
+        const ang = (i / SEG) * Math.PI * 2;
+        const pj = projectPoint(rr * Math.cos(ang), yy, rr * Math.sin(ang), rot);
+        pts.push({ x: pj.sx, y: pj.sy, d: pj.depth, s: pj.scale });
+      }
+      let side = pts[0].d > 0 ? 1 : -1;
+      let run = [pts[0]];
+      const runs = [];
+      for (let i = 1; i < pts.length; i++) {
+        const sg = pts[i].d > 0 ? 1 : -1;
+        run.push(pts[i]);
+        if (sg !== side) { runs.push({ side, list: run }); run = [pts[i]]; side = sg; }
+      }
+      runs.push({ side, list: run });
+      for (const R of runs) {
+        if (R.list.length < 2) continue;
+        let dSum = 0, sSum = 0;
+        for (const q of R.list) { dSum += q.d; sSum += q.s; }
+        const dAvg = dSum / R.list.length;
+        const sAvg = sSum / R.list.length;
+        const front = clamp01((200 - dAvg) / 380);
+        (R.side > 0 ? ringBack : ringFront).push({
+          list: R.list,
+          w: (0.9 + 1.6 * front) * sAvg * unit,
+          a: a * (0.026 + 0.098 * front) * (ti >= TIERS - 1 ? 0.55 : 1) * RING_ALPHA[si] * stagger,
+          warm: ti % 3 === 0,
+        });
+      }
+    }
+  }
+}
+function drawTreeRings(list) {
+  if (!list.length) return;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (const r of list) {
+    const l = r.list;
+    const col = r.warm ? '255, 230, 176' : '186, 224, 252';
+    ctx.strokeStyle = `rgba(${col}, ${Math.min(0.35, r.a * 0.55)})`;
+    ctx.lineWidth = r.w * 3.6;
+    ctx.beginPath();
+    for (let i = 0; i < l.length; i++) {
+      if (i === 0) ctx.moveTo(l[i].x, l[i].y); else ctx.lineTo(l[i].x, l[i].y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(${col}, ${Math.min(0.9, r.a * 2.6)})`;
+    ctx.lineWidth = r.w * 0.9;
+    ctx.beginPath();
+    for (let i = 0; i < l.length; i++) {
+      if (i === 0) ctx.moveTo(l[i].x, l[i].y); else ctx.lineTo(l[i].x, l[i].y);
+    }
+    ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+}
+/* --- 彩带绘制 --- */
+function drawGarlands(list) {
+  if (garlandAlpha < 0.015) return;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (const r of list) {
+    const seg = r.seg, n = seg.length;
+    const a = garlandAlpha * r.a * r.k;
+    if (a < 0.02 || n < 2) continue;
+    const k = r.k;
+    const cr = Math.round(r.col[0] * (0.52 + 0.48 * k));
+    const cg2 = Math.round(r.col[1] * (0.52 + 0.48 * k));
+    const cb = Math.round(r.col[2] * (0.52 + 0.48 * k));
+    const hr = Math.min(255, Math.round(cr * 1.16 + 30));
+    const hg = Math.min(255, Math.round(cg2 * 1.16 + 30));
+    const hb = Math.min(255, Math.round(cb * 1.16 + 30));
+    const lineW = Math.max(2.8, seg[0].hw * 3.0);
+    const strokePath = (width, color, alpha, off, mode) => {
+      ctx.globalCompositeOperation = mode || 'lighter';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.globalAlpha = Math.min(1, alpha);
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const s2 = seg[i];
+        const ox = off ? s2.nx * off : 0;
+        const oy = off ? s2.ny * off : 0;
+        if (i === 0) ctx.moveTo(s2.x + ox, s2.y + oy); else ctx.lineTo(s2.x + ox, s2.y + oy);
+      }
+      ctx.stroke();
+    };
+    strokePath(lineW * 2.8, `rgba(${cr},${cg2},${cb},${0.09 * a})`, 0);
+    strokePath(Math.max(2.6, lineW * 1.00),
+               `rgba(${cr},${cg2},${cb},${0.84 * a})`, 0, 'source-over');
+    strokePath(lineW * 0.34, `rgba(${hr},${hg},${hb},${0.68 * a})`, lineW * 0.30);
+    strokePath(Math.max(1.0, lineW * 0.42),
+               `rgba(${Math.round(cr * 0.58)},${Math.round(cg2 * 0.54)},${Math.round(cb * 0.48)},${0.50 * a})`,
+               -lineW * 0.36, 'source-over');
+    for (let i = 1; i < n - 1; i += 6) {
+      const s2 = seg[i];
+      const tw = 0.18 + 0.82 * Math.pow(Math.sin(time * 1.55 + i * 0.42 + r.minY * 0.05), 2);
+      const br = Math.max(1.15, lineW * 1.40) * (0.86 + 0.24 * tw);
+      const ba = Math.min(1, a * (0.26 + 0.62 * tw));
+      if (ba < 0.05) continue;
+      const bg = ctx.createRadialGradient(s2.x, s2.y, 0, s2.x, s2.y, br * 2.6);
+      bg.addColorStop(0.00, `rgba(255,255,255,${0.90 * ba})`);
+      bg.addColorStop(0.28, `rgba(${hr},${hg},${hb},${0.42 * ba})`);
+      bg.addColorStop(1.00, 'rgba(255,255,255,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(s2.x, s2.y, br * 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = Math.min(1, ba * 0.80);
+      ctx.fillStyle = 'rgba(255,252,244,1)';
+      ctx.beginPath();
+      ctx.arc(s2.x, s2.y, br * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineCap = 'butt';
+  ctx.globalCompositeOperation = 'lighter';
+}
+function drawGarlandHeads() {
+  if (!garHeads.length) return;
+  ctx.globalCompositeOperation = 'lighter';
+  for (const h of garHeads) {
+    const tw = 0.55 + 0.45 * Math.sin(time * 7.0 + h.gi * 2.6);
+    const r = (10 + 6 * tw) * unit;
+    const grd = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, r);
+    grd.addColorStop(0, `rgba(255,252,236,${0.85 * tw})`);
+    grd.addColorStop(0.35, `rgba(255,232,178,${0.42 * tw})`);
+    grd.addColorStop(1, 'rgba(255,214,150,0)');
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = grd;
+    ctx.fillRect(h.x - r, h.y - r, r * 2, r * 2);
+    ctx.fillStyle = `rgba(255,255,248,${0.9 * tw})`;
+    ctx.beginPath();
+    ctx.arc(h.x, h.y, 1.8 * unit, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+/* ============================================================
+   礼物盒
+   ============================================================ */
+const GIFT_SPECS = [
+  { dx: -165, dy:   20, r: 29, hue: 'mint',  ph: 0.0, gift: false },
+  { dx:  -55, dy:   70, r: 28, hue: 'lilac', ph: 2.6, gift: false },
+  { dx:   55, dy:   50, r: 29, hue: 'blue',  ph: 1.7, gift: true  },
+  { dx:  165, dy:   12, r: 30, hue: 'cream', ph: 0.9, gift: false },
+];
+const GIFT_COLS = {
+  mint : { t: [ 74, 127, 160], d: [  9, 22, 43], rib: [166, 211, 239] },
+  pink : { t: [123,  96, 139], d: [ 15, 22, 43], rib: [206, 189, 230] },
+  cream: { t: [140, 126,  98], d: [ 20, 29, 46], rib: [226, 207, 166] },
+  lilac: { t: [ 91, 101, 151], d: [ 12, 22, 46], rib: [188, 185, 231] },
+  blue : { t: [ 76, 121, 170], d: [  8, 20, 43], rib: [176, 216, 250] },
+};
+const gifts = GIFT_SPECS.map(function (sp, i) {
+  return { idx: i, dx: sp.dx, dy: sp.dy, r: sp.r, hue: sp.hue,
+           ph: sp.ph, gift: sp.gift, open: 0, targetOpen: 0,
+           sx: 0, sy: 0, rpx: 0, depthV: 0,
+           shakeT: 0, sparkT: 0, noteT: 0, hover: false };
+});
+let giftAlpha = 0;
+let giftHintWait = 0;
+const LETTER_LINES = [
+  { t: 'To you,', big: true },
+  { t: '' },
+  { t: 'This tree is a light I lit, star by star.' },
+  { t: 'Since we met, winter feels a little warmer.' },
+  { t: '' },
+  { t: 'May your days be full of things you love,' },
+  { t: 'and the stars be there when you look up.' },
+  { t: '' },
+  { t: 'I would love to spend Christmas with you.' },
+  { t: '', sign: '— always yours' },
+];
+let paper = { on: false, t: 0, fade: 1, closing: false, queue: 0, srcX: 0, srcY: 0 };
+function resetGifts() {
+  for (const b of gifts) { b.open = 0; b.targetOpen = 0; b.shakeT = 0; b.sparkT = 0; b.noteT = 0; b.hover = false; }
+  giftAlpha = 0; giftHintWait = 0;
+  paper.on = false; paper.t = 0; paper.fade = 1; paper.closing = false; paper.queue = 0;
+}
+function updateGifts(dt) {
+  giftHintWait = Math.max(0, giftHintWait - dt);
+  const isDisplayPhase = phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW';
+  let target = isDisplayPhase && ornamentReveal >= 1 ? 1 : 0;
+  giftAlpha += (target - giftAlpha) * Math.min(1, dt * 5.5);
+  if (Math.abs(target - giftAlpha) < 0.004) giftAlpha = target;
+  for (const b of gifts) {
+    b.open += (b.targetOpen - b.open) * Math.min(1, dt * 6);
+    b.shakeT = Math.max(0, b.shakeT - dt);
+    b.sparkT = Math.max(0, b.sparkT - dt);
+    b.noteT = Math.max(0, b.noteT - dt);
+  }
+  if (paper.queue > 0) {
+    paper.queue -= dt;
+    if (paper.queue <= 0) { paper.on = true; paper.t = 0; paper.fade = 0; paper.closing = false; }
+  }
+  if (paper.on) {
+    if (!paper.closing) {
+      paper.t += dt;
+      paper.fade = Math.min(1, paper.fade + dt * 2.2);
+    } else {
+      paper.fade -= dt * 2.4;
+      if (paper.fade <= 0) { paper.on = false; paper.t = 0; paper.fade = 1; paper.closing = false; }
+    }
+  }
+}
+function roundRectPath(x, y, w, h, r) {
+  const rr = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+function initPaperTexture() {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 96;
+  const tileCtx = tile.getContext('2d');
+  const image = tileCtx.createImageData(tile.width, tile.height);
+  let seed = 0x5eed1234;
+  for (let i = 0; i < image.data.length; i += 4) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const n = 184 + (seed & 63);
+    image.data[i] = n; image.data[i + 1] = n - 18; image.data[i + 2] = n - 48;
+    image.data[i + 3] = 16 + ((seed >>> 8) & 27);
+  }
+  tileCtx.putImageData(image, 0, 0);
+  paperNoisePattern = ctx.createPattern(tile, 'repeat');
+}
+function mixRGB(c, m, k) {
+  return [Math.round(lerp(c[0], m[0], k)), Math.round(lerp(c[1], m[1], k)), Math.round(lerp(c[2], m[2], k))];
+}
+function rgbaOf(c, a) {
+  return `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+}
+function drawOneGift(b) {
+  const C = GIFT_COLS[b.hue];
+  const R = b.rpx;
+  if (R < 4) return;
+  const front = clamp01((250 - b.depthV) / 430);
+  const a = giftAlpha * (0.46 + 0.54 * front);
+  if (a < 0.02) return;
+  const openT = clamp01(b.open);
+  const hover = b.hover ? 1 : 0;
+  const giftPulse = b.gift ? 0.95 + 0.05 * Math.sin(driftT * 1.55 + b.ph) : 1;
+  const shakeProgress = b.shakeT > 0 ? b.shakeT / 0.46 : 0;
+  const shakeX = shakeProgress > 0 ? Math.sin((0.46 - b.shakeT) * 62) * 5.5 * unit * shakeProgress : 0;
+  const bx = b.sx + shakeX, by = b.sy - hover * 2.6 * unit;
+  const w  = R * 2.00, h = R * 1.66;
+  const x0 = bx - w * 0.5;
+  const bodyTop = by - h * 0.46;
+  const bodyH   = h * 0.86;
+  const rad     = R * 0.42;
+  const ICE    = [198, 232, 255];
+  const HILITE = [246, 252, 255];
+  const DEEP   = [12, 26, 52];
+  const gcy = bodyTop + bodyH + R * 0.14;
+
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 1;
+  const haloC = mixRGB(C.t, ICE, 0.40);
+  const halo = ctx.createRadialGradient(bx, bodyTop + bodyH * 0.40, 0, bx, bodyTop + bodyH * 0.40, w * 1.00);
+  halo.addColorStop(0.00, rgbaOf(haloC, (0.16 + hover * 0.10) * a * giftPulse));
+  halo.addColorStop(0.45, rgbaOf(haloC, (0.055 + hover * 0.035) * a * giftPulse));
+  halo.addColorStop(1.00, rgbaOf(haloC, 0));
+  ctx.fillStyle = halo;
+  ctx.fillRect(bx - w, bodyTop + bodyH * 0.40 - w, w * 2, w * 2);
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = `rgba(4,10,24,${0.18 * a})`;
+  ctx.beginPath();
+  ctx.ellipse(bx, gcy + R * 0.01, w * 0.44, R * 0.12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const bg = ctx.createLinearGradient(0, bodyTop, 0, bodyTop + bodyH);
+  bg.addColorStop(0.00, rgbaOf(mixRGB(C.t, HILITE, 0.28), a * 0.70));
+  bg.addColorStop(0.22, rgbaOf(mixRGB(C.t, [171, 205, 235], 0.24), a * 0.58));
+  bg.addColorStop(0.55, rgbaOf(mixRGB(C.t, [42, 68, 111], 0.52), a * 0.54));
+  bg.addColorStop(0.82, rgbaOf(mixRGB(C.t, DEEP, 0.74), a * 0.68));
+  bg.addColorStop(1.00, rgbaOf(mixRGB(C.t, DEEP, 0.94), a * 0.76));
+  ctx.fillStyle = bg;
+  roundRectPath(x0, bodyTop, w, bodyH, rad);
+  ctx.fill();
+
+  ctx.globalCompositeOperation = 'lighter';
+  const rimG = ctx.createLinearGradient(x0, bodyTop, x0 + w, bodyTop + bodyH);
+  rimG.addColorStop(0, rgbaOf([218, 240, 255], (0.22 + hover * 0.18) * a));
+  rimG.addColorStop(0.48, rgbaOf(mixRGB(C.t, [186, 217, 248], 0.65), (0.14 + hover * 0.13) * a));
+  rimG.addColorStop(1, rgbaOf(C.rib, (0.20 + hover * 0.16) * a));
+  ctx.strokeStyle = rimG;
+  ctx.lineWidth = Math.max(1.0, R * 0.09);
+  roundRectPath(x0, bodyTop, w, bodyH, rad);
+  ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+
+  const GW = mixRGB(C.rib, [255, 255, 242], 0.52);
+  const GD = mixRGB(C.rib, [120, 92, 44], 0.40);
+  const ribW = w * 0.115;
+  const ribX = bx - ribW * 0.5;
+  const rg = ctx.createLinearGradient(ribX, 0, ribX + ribW, 0);
+  rg.addColorStop(0.00, rgbaOf(GD, a * 0.72));
+  rg.addColorStop(0.22, rgbaOf(C.rib, a * 0.75));
+  rg.addColorStop(0.52, rgbaOf(GW, a * 0.82));
+  rg.addColorStop(0.82, rgbaOf(C.rib, a * 0.75));
+  rg.addColorStop(1.00, rgbaOf(GD, a * 0.72));
+  ctx.fillStyle = rg;
+  ctx.fillRect(ribX, bodyTop + R * 0.05, ribW, bodyH - R * 0.05);
+
+  if (openT > 0.05) {
+    const innerA = a * clamp01(openT * 1.6);
+    const ig = ctx.createLinearGradient(0, bodyTop + h * 0.02, 0, bodyTop + bodyH * 0.30);
+    ig.addColorStop(0, `rgba(8,16,34,${0.70 * innerA})`);
+    ig.addColorStop(1, `rgba(20,38,66,${0.26 * innerA})`);
+    ctx.fillStyle = ig;
+    roundRectPath(x0 + w * 0.07, bodyTop + h * 0.03, w * 0.86, bodyH * 0.22, R * 0.34);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'lighter';
+    const beamA = innerA * (0.55 + 0.30 * Math.sin(driftT * 2.1 + b.ph));
+    const beamTop = bodyTop - R * 1.45;
+    const bgr = ctx.createLinearGradient(0, beamTop, 0, bodyTop + R * 0.12);
+    bgr.addColorStop(0.00, rgbaOf(mixRGB(C.rib, [255, 255, 240], 0.55), 0));
+    bgr.addColorStop(0.62, rgbaOf(mixRGB(C.rib, [255, 255, 240], 0.55), 0.10 * beamA));
+    bgr.addColorStop(1.00, rgbaOf(mixRGB(C.rib, [255, 255, 240], 0.35), 0.26 * beamA));
+    ctx.fillStyle = bgr;
+    ctx.beginPath();
+    ctx.moveTo(bx - w * 0.18, bodyTop + R * 0.10);
+    ctx.lineTo(bx + w * 0.18, bodyTop + R * 0.10);
+    ctx.lineTo(bx + w * 0.32, beamTop);
+    ctx.lineTo(bx - w * 0.32, beamTop);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // 盒盖
+  const lidH = h * 0.175;
+  const lidW = w * 1.055;
+  ctx.save();
+  ctx.translate(bx, bodyTop + lidH * 0.05);
+  ctx.scale(1 - 0.03 * openT, 1 - 0.60 * openT);
+  ctx.rotate(-openT * 0.05);
+  const lidY = -lidH * 0.96, lidX = -lidW * 0.5;
+  const lgrad = ctx.createLinearGradient(0, lidY, 0, lidY + lidH);
+  lgrad.addColorStop(0.00, rgbaOf(mixRGB(C.t, HILITE, 0.90), a * 0.94));
+  lgrad.addColorStop(0.38, rgbaOf(mixRGB(C.t, [228, 244, 255], 0.56), a * 0.90));
+  lgrad.addColorStop(0.78, rgbaOf(mixRGB(C.t, [72, 102, 148], 0.52), a * 0.86));
+  lgrad.addColorStop(1.00, rgbaOf(mixRGB(C.t, DEEP, 0.70), a * 0.90));
+  ctx.fillStyle = lgrad;
+  roundRectPath(lidX, lidY, lidW, lidH, R * 0.30);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = rgbaOf(mixRGB(C.t, HILITE, 0.95), 0.42 * a);
+  ctx.lineWidth = Math.max(0.8, R * 0.045);
+  roundRectPath(lidX, lidY, lidW, lidH, R * 0.30);
+  ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+  const lidRib = ctx.createLinearGradient(-ribW * 0.5, 0, ribW * 0.5, 0);
+  lidRib.addColorStop(0.00, rgbaOf(GD, a * 0.90));
+  lidRib.addColorStop(0.50, rgbaOf(GW, a * 0.96));
+  lidRib.addColorStop(1.00, rgbaOf(GD, a * 0.90));
+  ctx.fillStyle = lidRib;
+  ctx.fillRect(-ribW * 0.5, lidY + lidH * 0.05, ribW, lidH * 0.95);
+  // 蝴蝶结
+  const bowY = lidY + lidH * 0.03;
+  const bowR = R * 0.28;
+  const tailK = 1 - 0.55 * openT;
+  ctx.fillStyle = rgbaOf(GD, a * 0.85);
+  for (const sgn of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(0, bowY);
+    ctx.quadraticCurveTo(sgn * bowR * 1.05, bowY + bowR * 0.50 * tailK, sgn * bowR * 0.55, bowY + bowR * 1.15 * tailK);
+    ctx.lineTo(sgn * bowR * 0.18, bowY + bowR * 1.05 * tailK);
+    ctx.closePath();
+    ctx.fill();
+  }
+  for (const sgn of [-1, 1]) {
+    const loopG = ctx.createLinearGradient(0, bowY - bowR, 0, bowY + bowR * 0.4);
+    loopG.addColorStop(0, rgbaOf(GW, a * 0.92));
+    loopG.addColorStop(0.55, rgbaOf(C.rib, a * 0.92));
+    loopG.addColorStop(1, rgbaOf(GD, a * 0.88));
+    ctx.save();
+    ctx.translate(sgn * bowR * 0.72, bowY - bowR * 0.30);
+    ctx.rotate(sgn * 0.34);
+    ctx.fillStyle = loopG;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, bowR * 0.76, bowR * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const knotG = ctx.createRadialGradient(0, bowY - bowR * 0.36, 0, 0, bowY - bowR * 0.30, bowR * 0.48);
+  knotG.addColorStop(0, rgbaOf(GW, a * 0.95));
+  knotG.addColorStop(1, rgbaOf(GD, a * 0.88));
+  ctx.fillStyle = knotG;
+  ctx.beginPath();
+  ctx.ellipse(0, bowY - bowR * 0.30, bowR * 0.33, bowR * 0.29, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+  const bsp = bowR * 0.45;
+  const spa = a * (0.42 + 0.28 * Math.sin(driftT * 2.4 + b.ph));
+  ctx.strokeStyle = `rgba(255,252,236,${spa})`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-bsp, bowY - bowR * 0.30); ctx.lineTo(bsp, bowY - bowR * 0.30);
+  ctx.moveTo(0, bowY - bowR * 0.30 - bsp); ctx.lineTo(0, bowY - bowR * 0.30 + bsp);
+  ctx.stroke();
+  ctx.restore();
+
+  // 盒边星屑
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 3; i++) {
+    const tw = 0.5 + 0.5 * Math.sin(driftT * 1.6 + b.ph + i * 2.1);
+    const pa = a * 0.42 * tw;
+    if (pa < 0.02) continue;
+    const px = bx + (i - 1) * w * 0.72;
+    const py = bodyTop + (0.22 + i * 0.28) * bodyH;
+    ctx.globalAlpha = pa;
+    ctx.fillStyle = 'rgba(220, 240, 255, 1)';
+    ctx.beginPath();
+    ctx.arc(px, py, 1.4 * unit, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+function drawGifts() {
+  if (giftAlpha < 0.01) return;
+  const baseY = TREE_TOP_Y + TREE_H + 30;
+  const sorted = [];
+  for (const b of gifts) {
+    const pj = projectPoint(b.dx * 1.05, baseY + b.dy * 0.2, b.dy * 2.0 + 50, 0);
+    b.sx = pj.sx;
+    b.sy = pj.sy;
+    b.rpx = b.r * pj.scale * unit * 1.35;
+    b.depthV = pj.depth;
+    sorted.push({ b, depth: pj.depth });
+  }
+  sorted.sort((a, b) => a.depth - b.depth);
+  for (const s of sorted) drawOneGift(s.b);
+}
+function drawPaper() {
+  if (!paper.on || paper.fade < 0.01) return;
+  const fade = paper.fade;
+  const slide = (1 - fade) * 40;
+  const pw = Math.min(W * 0.82, 520);
+  const ph = Math.min(H * 0.82, 640);
+  const px = (W - pw) / 2;
+  const py = (H - ph) / 2 - slide;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
+  ctx.fillRect(0, 0, W, H);
+
+  const grd = ctx.createLinearGradient(0, py, 0, py + ph);
+  grd.addColorStop(0, '#F5EBD3');
+  grd.addColorStop(1, '#E6D6B0');
+  ctx.fillStyle = grd;
+  roundRectPath(px, py, pw, ph, 8);
+  ctx.fill();
+  if (paperNoisePattern) {
+    ctx.fillStyle = paperNoisePattern;
+    roundRectPath(px, py, pw, ph, 8);
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(110, 90, 60, 0.28)';
+  ctx.lineWidth = 1.2;
+  roundRectPath(px + 6, py + 6, pw - 12, ph - 12, 6);
+  ctx.stroke();
+
+  ctx.fillStyle = '#3D2A18';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const fs = Math.max(12, Math.min(19, pw / 26));
+  let ty = py + ph * 0.15;
+  for (const line of LETTER_LINES) {
+    if (line.big) {
+      ctx.font = `300 ${fs * 1.7}px "Great Vibes", "Cormorant Garamond", serif`;
+      ty += fs * 0.6;
+    } else if (line.sign) {
+      ctx.font = `italic ${fs * 1.15}px "Cormorant Garamond", serif`;
+    } else {
+      ctx.font = `400 ${fs}px "Cormorant Garamond", serif`;
+    }
+    ctx.fillText(line.t, W / 2, ty);
+    ty += line.big ? fs * 2.2 : (line.sign ? fs * 1.4 : fs * 1.75);
+  }
+  ctx.font = `italic 400 ${fs * 0.75}px "Cormorant Garamond", serif`;
+  ctx.globalAlpha = fade * 0.42;
+  ctx.fillText('click to close', W / 2, py + ph - fs * 1.4);
+
+  ctx.restore();
+}
+
+/* ============================================================
+   主循环
+   ============================================================ */
+let lastT = performance.now();
+
+function render() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  if (bgGrad) {
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    ctx.fillStyle = '#020617';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  drawAmbient();
+  drawBokeh();
+  drawBgStars();
+  drawTreeBody();
+
+  drawTreeRings(ringBack);
+  drawGarlands(garBack);
+
+  drawBallTrail();
+  drawParticles();
+  drawTopStar();
+
+  drawGarlands(garFront);
+  drawTreeRings(ringFront);
+  drawGarlandHeads();
+
+  // ★ 冲击白闪
+  if (phase === 'SOCCER_IMPACT' && phaseProg < 0.35) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = (1 - phaseProg / 0.35) * 0.55;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
+
+  drawFireworks();
+  drawBlessing();
+
+  ctx.globalCompositeOperation = 'source-over';
+  drawGifts();
+  drawPaper();
+  ctx.globalAlpha = 1;
+}
+
+function updateUI() {
+  // Intro & greeting 由 time 驱动
+  let introA = 0, greetA = 0, capA = 0;
+  if (phase === 'INTRO') {
+    introA = clamp01(phaseProg * 2.2) * clamp01((1 - phaseProg) * 6);
+    capA = clamp01(phaseProg * 3);
+  } else {
+    capA = 0.55;
+  }
+  if (phase === 'TREE_HOLD') {
+    greetA = clamp01((decorT - 2.6) / 1.0);
+  }
+  introEl.style.opacity = introA.toFixed(3);
+  greetEl.style.opacity = greetA.toFixed(3);
+  captionEl.style.opacity = capA.toFixed(3);
+  giftHintEl.style.opacity = (giftHintWait > 0 ? Math.min(1, giftHintWait * 2) : 0).toFixed(3);
+}
+
+function tick(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  time += dt;
+  driftT += dt;
+
+  const ph = resolvePhase(time);
+  if (ph.name !== phase) {
+    phase = ph.name;
+    enterPhase(phase);
+  }
+  phaseProg = ph.p;
+
+  // cam shake
+  if (phase === 'SOCCER_IMPACT') {
+    camShakeX = (Math.random() - 0.5) * 9 * (1 - phaseProg);
+    camShakeY = (Math.random() - 0.5) * 9 * (1 - phaseProg);
+  } else {
+    camShakeX *= 0.9;
+    camShakeY *= 0.9;
+  }
+
+  // rotate tree slowly in HOLD
+  if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') {
+    rotY += dt * 0.16;
+  }
+
+  // star alpha
+  if (phase === 'TREE_FORM') {
+    starAlpha = easeOutCubic(clamp01((phaseProg - 0.82) / 0.18));
+  } else if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') {
+    starAlpha = 1;
+  } else if (phase === 'DISSOLVE') {
+    starAlpha = Math.max(0, 1 - phaseProg / 0.4);
+  } else if (phase !== 'REPLAY_TREE') {
+    starAlpha = 0;
+  }
+
+  // decor timers
+  if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') {
+    decorT += dt;
+    ringReveal = clamp01(decorT / 1.0);
+    ornamentReveal = clamp01((decorT - 1.4) / 0.8);
+    // 祝福
+    if (!blessingTriggered && decorT > 2.8 && time - lastBlessTry > 1.5) {
+      lastBlessTry = time;
+      if (startBlessing()) blessingTriggered = true;
+    }
+  }
+
+  updateParticles(dt, phaseProg);
+  updateBallTrail();
+  updateFireworks(dt);
+  updateGarlands(dt);
+  updateBlessing(dt);
+  updateGifts(dt);
+
+  // 进入 TREE_HOLD 时建环
+  buildTreeRings();
+
+  render();
+  updateUI();
+  requestAnimationFrame(tick);
+}
+
+/* ============================================================
+   事件
+   ============================================================ */
+window.addEventListener('resize', () => { resize(); });
+window.addEventListener('orientationchange', () => { setTimeout(resize, 120); });
+
+replayBtn.addEventListener('click', () => {
+  time = 0;
+  phase = '';
+  clearBlessing();
+  resetGifts();
+  lastT = performance.now();
+});
+
+// 礼物点击
+canvas.addEventListener('pointerdown', (e) => {
+  if (paper.on) { paper.closing = true; return; }
+  if (giftAlpha < 0.3) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (W / rect.width);
+  const my = (e.clientY - rect.top) * (H / rect.height);
+  for (const b of gifts) {
+    const dx = mx - b.sx, dy = my - b.sy;
+    if (Math.abs(dx) < b.rpx * 1.2 && Math.abs(dy) < b.rpx * 1.2) {
+      if (!b.gift) {
+        giftHintEl.textContent = 'No note in this one… keep looking ✨';
+        giftHintWait = 2.4;
+        return;
+      }
+      if (b.targetOpen > 0.5) return;
+      b.targetOpen = 1;
+      b.shakeT = 0.46;
+      b.sparkT = 0.8;
+      paper.queue = 0.6;
+      return;
+    }
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (giftAlpha < 0.3 || paper.on) { canvas.style.cursor = 'default'; return; }
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (W / rect.width);
+  const my = (e.clientY - rect.top) * (H / rect.height);
+  let any = false;
+  for (const b of gifts) {
+    b.hover = b.gift && b.targetOpen < 0.5 && Math.abs(mx - b.sx) < b.rpx * 1.2 && Math.abs(my - b.sy) < b.rpx * 1.2;
+    if (b.hover) any = true;
+  }
+  canvas.style.cursor = any ? 'pointer' : 'default';
+});
+
+/* ============================================================
+   初始化
+   ============================================================ */
+resize();
+initParticles();
+initPaperTexture();
+requestAnimationFrame((t) => { lastT = t; requestAnimationFrame(tick); });
+
+})();
+</script>
+</body>
+</html>
