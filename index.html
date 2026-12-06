@@ -325,6 +325,10 @@ function traditionalFireworkColor(rgb) {
   if (rgb[2] > rgb[0] * 1.12 || rgb[1] > rgb[0] * 1.12) return [47, 150, 70];
   return [255, 220, 126];
 }
+function mixedFireworkColorCss(r, g, b, traditional) {
+  const mix = themeMix;
+  return `rgb(${Math.round(lerp(r, traditional[0], mix))},${Math.round(lerp(g, traditional[1], mix))},${Math.round(lerp(b, traditional[2], mix))})`;
+}
 
 /* ============================================================
    色彩体系
@@ -521,12 +525,11 @@ function resize() {
     const alpha = Math.random() * 0.7 + 0.3;
     const speed = Math.random() * 2 + 0.5;
     const phase = Math.random() * Math.PI * 2;
-    const color = Math.random() < 0.25 ? [187, 213, 255] : [255, 255, 255];
+    const colorIndex = Math.random() < 0.25 ? 0 : 1;
     const isCross = Math.random() < 0.08;
     bgStars.push({
       x: hx, y: hy, r, alpha, speed, phase,
-      color,
-      traditionalColor: color[0] === 187 ? [255, 229, 160] : [255, 247, 220],
+      colorIndex,
       isCross
     });
   }
@@ -637,6 +640,7 @@ function initParticles() {
 // 姜饼人粒子系统 (重写：增加五官、从下到上)
 // ==========================================
 const gingerParticles = [];
+let gingerMinY = Infinity, gingerMaxY = -Infinity;
 const gingerColors = {
   brown: [220, 150, 90],
   icing: [255, 244, 220],
@@ -665,6 +669,8 @@ function getGingerSprite(rgb) {
 
 function initGingerParticles() {
   gingerParticles.length = 0;
+  gingerMinY = Infinity;
+  gingerMaxY = -Infinity;
   const CW = 100, CH = 120;
   const c = document.createElement('canvas');
   c.width = CW; c.height = CH;
@@ -734,6 +740,8 @@ function initGingerParticles() {
   }
 
   for (const pt of points) {
+    gingerMinY = Math.min(gingerMinY, pt.y);
+    gingerMaxY = Math.max(gingerMaxY, pt.y);
     let isArm = false;
     let isLeg = false;
     if (pt.y > -10 && pt.y < 15 && (pt.x < -5 || pt.x > 5)) isArm = true;
@@ -758,6 +766,7 @@ function initGingerParticles() {
 // 礼物盒粒子系统 (重写：高密度、从下到上)
 // ==========================================
 const giftParticles = [];
+const giftFormationBounds = [];
 const giftSpriteCache = new Map();
 function getGiftSprite(rgb) {
   const key = rgb.join(',');
@@ -780,6 +789,7 @@ function getGiftSprite(rgb) {
 
 function initGiftParticles() {
   giftParticles.length = 0;
+  giftFormationBounds.length = 0;
   const GIFT_COLS = {
     mint : [166, 211, 239], pink : [206, 189, 230],
     cream: [226, 207, 166], lilac: [188, 185, 231],
@@ -846,13 +856,17 @@ function initGiftParticles() {
       });
     }
 
+    let minY = Infinity, maxY = -Infinity;
     for (const p of pts) {
+      minY = Math.min(minY, p.baseY);
+      maxY = Math.max(maxY, p.baseY);
       p.sprite = getGiftSprite(p.color);
       p.traditionalSprite = getGiftSprite(p.color === cRibbon ? traditionalRibbonColor : traditionalBoxColors[gi]);
       p.dx = (Math.random() - 0.5) * 120; // 随机初始散落位置
       p.dy = (Math.random() - 0.5) * 120;
       p.phase = Math.random() * Math.PI * 2;
     }
+    giftFormationBounds.push({ minY, maxY });
     giftParticles.push(pts);
   }
 }
@@ -1070,7 +1084,7 @@ const SEQ = [
   ['SOCCER_FLIGHT', 1.50],
   ['SOCCER_IMPACT', 0.16],
   ['SOCCER_BURST',  0.58],
-  ['TREE_FORM',     2.80],
+  ['TREE_FORM',     3.20],
 ];
 function resolvePhase(t) {
   let acc = 0;
@@ -1220,6 +1234,7 @@ function updateParticles(dt, prog) {
     soccerMix = 1 - easeOutCubic(prog);
   }
 
+  const treeProgress = phase === 'TREE_FORM' ? easeInOutQuint(prog) : 0;
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
     switch (phase) {
@@ -1263,9 +1278,8 @@ function updateParticles(dt, prog) {
       }
       case 'TREE_FORM': {
         const normalizedY = clamp01((p.ty - TREE_TOP_Y) / TREE_H);
-        const progress = easeInOutQuint(prog);
         const delay = normalizedY * TREE_FORMATION_SPAN;
-        const local = clamp01((progress - delay) / TREE_FORMATION_WINDOW);
+        const local = clamp01((treeProgress - delay) / TREE_FORMATION_WINDOW);
         const e = easeInOutQuint(local);
         const swirl = (1 - e) * 0.20 * p.spinDir;
         const ca = Math.cos(swirl), sa = Math.sin(swirl);
@@ -1319,19 +1333,26 @@ function updateParticles(dt, prog) {
 /* ============================================================
    3D 投影
    ============================================================ */
-function projectPoint(x, y, z, rot) {
-  const cr = Math.cos(rot), sr = Math.sin(rot);
+let projectionRotCache = NaN;
+let projectionCos = 1, projectionSin = 0;
+function projectPoint(x, y, z, rot, out) {
+  if (rot !== projectionRotCache) {
+    projectionRotCache = rot;
+    projectionCos = Math.cos(rot);
+    projectionSin = Math.sin(rot);
+  }
+  const cr = projectionCos, sr = projectionSin;
   const rx = x * cr - z * sr;
   const rz = x * sr + z * cr;
   const ry = y * COST - rz * SINT;
   const rz2 = y * SINT + rz * COST;
   const scale = FOV / (FOV + rz2);
-  return {
-    sx: cx + rx * scale * unit,
-    sy: cy + ry * scale * unit,
-    scale,
-    depth: rz2
-  };
+  const result = out || {};
+  result.sx = cx + rx * scale * unit;
+  result.sy = cy + ry * scale * unit;
+  result.scale = scale;
+  result.depth = rz2;
+  return result;
 }
 function treeHitAt(mx, my) {
   const top = projectPoint(0, TREE_TOP_Y, 0, rotY);
@@ -1384,10 +1405,12 @@ const rockets = [];
 let fwTimer = 0;
 function spawnSpark(x, y, vx, vy, col, life, size, grav, drag) {
   if (fwParts.length > 1200) return null;
+  const traditionalColor = traditionalFireworkColor(col);
   const spark = {
     x, y, px: x, py: y,
     vx, vy,
     r: col[0], g: col[1], b: col[2],
+    traditionalColor,
     life, maxLife: life, size,
     grav: grav === undefined ? 52 : grav,
     drag: drag === undefined ? 1.65 : drag,
@@ -1406,6 +1429,7 @@ function launchRocket(x, targetY, customCol, delay = 0, type = 'burst') {
   const isShape = isShapeFirework(type);
   const margin = Math.min(fireworkShapeRadius(1.05) + 4, Math.min(W, H) * 0.48);
   const targetX = x + (Math.random() - 0.5) * W * 0.06;
+  const color = customCol || FW_COLORS[(Math.random() * FW_COLORS.length) | 0];
   rockets.push({
     x0: x, y0: H + 12,
     x1: isShape ? Math.max(margin, Math.min(W - margin, targetX)) : targetX,
@@ -1413,7 +1437,8 @@ function launchRocket(x, targetY, customCol, delay = 0, type = 'burst') {
     x, y: H + 12, px: x, py: H + 12,
     t: -delay,
     dur: 0.66 + Math.random() * 0.24,
-    color: customCol || FW_COLORS[(Math.random() * FW_COLORS.length) | 0],
+    color,
+    traditionalColor: traditionalFireworkColor(color),
     type,
   });
 }
@@ -1567,6 +1592,7 @@ function buildGarlands() {
   garHeads.length = 0;
   if (garlandAlpha < 0.015 || !W) return;
   let rot = rotY;
+  const projected = { sx: 0, sy: 0, scale: 1, depth: 0 };
   const SEG = 110;
   for (let gi = 0; gi < GARLAND_SPECS.length; gi++) {
     const g = GARLAND_SPECS[gi];
@@ -1584,7 +1610,7 @@ function buildGarlands() {
       const turnPos = (t * g.turns) % 1;
       const sag = Math.sin(Math.PI * turnPos) * TREE_H * 0.021 * g.sway;
       const y = TREE_TOP_Y + h * TREE_H + sag + Math.sin(t * 8.0 - time * 1.5 + g.ph) * 1.4;
-      const pj = projectPoint(x, y, z, rot);
+      const pj = projectPoint(x, y, z, rot, projected);
       pts.push({ x: pj.sx, y: pj.sy, d: pj.depth, hw: g.w * pj.scale * unit * 0.5 });
     }
     let side = pts[0].d > 0 ? 1 : -1;
@@ -1909,11 +1935,15 @@ function drawBokeh() {
 }
 function drawBgStars() {
   ctx.globalCompositeOperation = 'source-over';
+  const colors = [
+    rgbCss(mixThemeColor([187, 213, 255], [255, 229, 160])),
+    rgbCss(mixThemeColor([255, 255, 255], [255, 247, 220]))
+  ];
   for (const s of bgStars) {
     const tw = 0.4 + 0.6 * Math.sin(driftT * s.speed + s.phase);
     const al = Math.min(1, s.alpha * tw);
     const rr = s.r;
-    const color = rgbCss(mixThemeColor(s.color, s.traditionalColor));
+    const color = colors[s.colorIndex];
     ctx.globalAlpha = al;
     if (s.isCross && tw > 0.66) {
       ctx.strokeStyle = color;
@@ -1952,13 +1982,13 @@ function updateShootingStar(dt) {
     x1: direction > 0 ? W + 24 : -24,
     y1: Math.min(H * 0.55, startY + H * (0.10 + Math.random() * 0.14)),
     t: 0,
-    duration: 1.35 + Math.random() * 0.45
+    duration: 1.50 + Math.random() * 0.50
   };
 }
 function drawShootingStar() {
   if (!shootingStar) return;
   const progress = clamp01(shootingStar.t / shootingStar.duration);
-  const travel = easeInOutQuad(progress);
+  const travel = easeInOutCubic(progress);
   const x = lerp(shootingStar.x0, shootingStar.x1, travel);
   const y = lerp(shootingStar.y0, shootingStar.y1, travel);
   const dx = shootingStar.x1 - shootingStar.x0;
@@ -2000,7 +2030,7 @@ function drawShootingStar() {
 function drawFireworks() {
   for (const r of rockets) {
     if (r.t < 0) continue;
-    const color = rgbCss(mixThemeColor(r.color, traditionalFireworkColor(r.color)));
+    const color = mixedFireworkColorCss(r.color[0], r.color[1], r.color[2], r.traditionalColor);
     ctx.globalAlpha = 0.95;
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
@@ -2018,8 +2048,7 @@ function drawFireworks() {
     const k = s.life / s.maxLife;
     const a = k * k * 0.95;
     if (a < 0.02) continue;
-    const sourceColor = [s.r, s.g, s.b];
-    const color = rgbCss(mixThemeColor(sourceColor, traditionalFireworkColor(sourceColor)));
+    const color = mixedFireworkColorCss(s.r, s.g, s.b, s.traditionalColor);
     ctx.globalAlpha = a * 0.62;
     ctx.strokeStyle = color;
     ctx.lineWidth = s.size * 1.05;
@@ -2055,11 +2084,12 @@ function drawParticles() {
   const mix = isBallPhase ? soccerMix : 0;
   const isTreePhase = phase === 'TREE_FORM' || phase === 'TREE_HOLD' ||
                       phase === 'REPLAY_TREE' || phase === 'REPLAY_SHOW';
+  const projected = { sx: 0, sy: 0, scale: 1, depth: 0 };
 
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
-    const pp = projectPoint(p.x, p.y, p.z, currentRot);
+    const pp = projectPoint(p.x, p.y, p.z, currentRot, projected);
     if (pp.scale <= 0.04 || pp.scale > 6) continue;
     let sx = pp.sx, sy = pp.sy;
     if (phase === 'SOCCER_IMPACT') { sx += camShakeX; sy += camShakeY; }
@@ -2124,7 +2154,7 @@ function drawParticles() {
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       if (!p.soccerDark) continue;
-      const pp = projectPoint(p.x, p.y, p.z, currentRot);
+      const pp = projectPoint(p.x, p.y, p.z, currentRot, projected);
       if (pp.scale <= 0.04 || pp.scale > 6) continue;
       let sx = pp.sx, sy = pp.sy;
       if (phase === 'SOCCER_IMPACT') { sx += camShakeX; sy += camShakeY; }
@@ -2160,13 +2190,7 @@ function drawGingerParticles() {
   const leftX = -Math.min(200, W / unit * 0.25);
   const rightX = Math.min(200, W / unit * 0.25);
   
-  // 找到所有粒子的最高和最低点，用于计算生长延迟
-  let minY = 9999, maxY = -9999;
-  for (const p of gingerParticles) {
-    if (p.baseY < minY) minY = p.baseY;
-    if (p.baseY > maxY) maxY = p.baseY;
-  }
-  const rangeY = maxY - minY;
+  const rangeY = gingerMaxY - gingerMinY;
 
   const drawSingleGinger = (centerX, flip, dancePhaseOffset, reactionIndex) => {
     const reactionT = 1 - gingerReactionTimers[reactionIndex] / GINGER_REACTION_DURATION;
@@ -2174,7 +2198,7 @@ function drawGingerParticles() {
       ? Math.sin(Math.PI * clamp01(reactionT))
       : 0;
     for (const p of gingerParticles) {
-      const normY = 1 - (p.baseY - minY) / rangeY;
+      const normY = 1 - (p.baseY - gingerMinY) / rangeY;
       const delay = normY * DECORATION_FORMATION_SPAN;
       const localEase = easeInOutQuint(clamp01((formation - delay) / DECORATION_FORMATION_WINDOW));
       let wx = centerX + p.baseX * (flip ? -1 : 1);
@@ -2504,6 +2528,7 @@ function buildTreeRings() {
   const a = tierAlpha();
   if (a <= 0.02) return;
   let rot = rotY;
+  const projected = { sx: 0, sy: 0, scale: 1, depth: 0 };
   const SEG = 30;
   const RING_ALPHA = [1.0, 0.5, 0.36];
   for (let si = 0; si < 3; si++) {
@@ -2519,7 +2544,7 @@ function buildTreeRings() {
       const pts = [];
       for (let i = 0; i <= SEG; i++) {
         const ang = (i / SEG) * Math.PI * 2;
-        const pj = projectPoint(rr * Math.cos(ang), yy, rr * Math.sin(ang), rot);
+        const pj = projectPoint(rr * Math.cos(ang), yy, rr * Math.sin(ang), rot, projected);
         pts.push({ x: pj.sx, y: pj.sy, d: pj.depth, s: pj.scale });
       }
       let side = pts[0].d > 0 ? 1 : -1;
@@ -2676,9 +2701,12 @@ const GIFT_SPECS = [
 const gifts = GIFT_SPECS.map(function (sp, i) {
   return { idx: i, dx: sp.dx, dy: sp.dy, r: sp.r, hue: sp.hue,
            ph: sp.ph, gift: sp.gift, open: 0, targetOpen: 0,
-           sx: 0, sy: 0, rpx: 0, depthV: 0,
+           sx: 0, sy: 0, rpx: 0, scale: 0,
+           depthV: (TREE_TOP_Y + TREE_H + 30 + sp.dy * 0.2) * SINT +
+                   (sp.dy * 2.0 + 50) * COST,
            shakeT: 0, sparkT: 0, noteT: 0, hover: false };
 });
+const sortedGifts = gifts.slice().sort((a, b) => a.depthV - b.depthV);
 let giftAlpha = 0;
 let giftHintWait = 0;
 const LETTER_LINES = [
@@ -2768,17 +2796,13 @@ function drawGifts() {
     b.sx = pj.sx;
     b.sy = pj.sy;
     b.rpx = b.r * pj.scale * unit * 1.35;
-    b.depthV = pj.depth;
+    b.scale = pj.scale * unit * 1.35;
   }
-  
-  const sorted = gifts.map(b => ({ b, depth: b.depthV })).sort((a, b) => a.depth - b.depth);
   
   // 1. 先画底部的阴影
   ctx.globalCompositeOperation = 'source-over';
-  for (const s of sorted) {
-    const b = s.b;
-    const pjBase = projectPoint(b.dx * 1.05, baseY + b.dy * 0.2, b.dy * 2.0 + 50, 0);
-    const scale = pjBase.scale * unit * 1.35;
+  for (const b of sortedGifts) {
+    const scale = b.scale;
     ctx.fillStyle = rgbaCss(mixThemeColor([4, 10, 24], [4, 19, 8]), 0.18 * formation);
     ctx.beginPath();
     ctx.ellipse(b.sx, b.sy + 25 * scale, 35 * scale, 12 * scale, 0, 0, Math.PI * 2);
@@ -2787,30 +2811,22 @@ function drawGifts() {
 
   // 2. 画粒子
   ctx.globalCompositeOperation = 'source-over';
-  for (const s of sorted) {
-    const b = s.b;
+  for (const b of sortedGifts) {
     const particles = giftParticles[b.idx];
-    const pjBase = projectPoint(b.dx * 1.05, baseY + b.dy * 0.2, b.dy * 2.0 + 50, 0);
     
-    const hoverOffset = b.hover ? -2.6 * unit * pjBase.scale : 0;
+    const hoverOffset = b.hover ? -2.6 * b.scale / 1.35 : 0;
     const shakeX = b.shakeT > 0 ? Math.sin((0.46 - b.shakeT) * 62) * 5.5 * unit * (b.shakeT / 0.46) : 0;
     
     const bx = b.sx + shakeX;
     const by = b.sy + hoverOffset;
-    const scale = pjBase.scale * unit * 1.35;
+    const scale = b.scale;
     const openT = clamp01(b.open);
-    
-    // 计算最高和最低点
-    let minY = 9999, maxY = -9999;
-    for (const p of particles) {
-      if (p.baseY < minY) minY = p.baseY;
-      if (p.baseY > maxY) maxY = p.baseY;
-    }
-    const rangeY = maxY - minY;
+    const bounds = giftFormationBounds[b.idx];
+    const rangeY = bounds.maxY - bounds.minY;
     
     for (const p of particles) {
       // 生长延迟：0 是底部，1 是顶部
-      const normY = 1 - (p.baseY - minY) / rangeY;
+      const normY = 1 - (p.baseY - bounds.minY) / rangeY;
       const delay = normY * DECORATION_FORMATION_SPAN;
       const localEase = easeInOutQuint(clamp01((formation - delay) / DECORATION_FORMATION_WINDOW));
       
