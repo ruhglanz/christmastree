@@ -15,8 +15,8 @@
     -webkit-font-smoothing:antialiased;
     user-select:none;-webkit-tap-highlight-color:transparent;
   }
-  #scene{position:fixed;inset:0;display:block;touch-action:none;cursor:default}
-  #ui{position:fixed;inset:0;pointer-events:none}
+  #scene{position:fixed;inset:0;z-index:0;display:block;touch-action:none;cursor:default}
+  #ui{position:fixed;inset:0;z-index:1;pointer-events:none}
   #intro{
     position:absolute;
     top:50%;left:50%;
@@ -42,6 +42,7 @@
   }
   #greeting{
     position:absolute;
+    z-index:1;
     left:50%;bottom:max(8vh,48px);
     transform:translateX(-50%);
     font-family:'Great Vibes',cursive;
@@ -50,7 +51,22 @@
     text-shadow:0 0 14px rgba(130,195,250,.24);
     white-space:nowrap;
     opacity:0;
+    transition:opacity .45s ease;
   }
+  #secret-greeting{
+    position:absolute;
+    left:50%;
+    top:calc(max(4vh,24px) + env(safe-area-inset-top));
+    transform:translateX(-50%);
+    font-family:'Great Vibes',cursive;
+    font-size:clamp(18px,2.4vw,27px);
+    color:#D9EEFC;
+    text-shadow:0 0 12px rgba(145,205,250,.32);
+    white-space:nowrap;
+    opacity:0;
+    transition:opacity .45s ease;
+  }
+  #secret-greeting.is-visible{opacity:1}
   #gift-hint{
     position:absolute;
     left:50%;bottom:max(2.5vh,20px);
@@ -67,6 +83,7 @@
   }
   #replay{
     position:fixed;
+    z-index:2;
     right:20px;bottom:20px;
     width:42px;height:42px;
     border-radius:50%;
@@ -88,6 +105,7 @@
   
   #music-toggle {
     position: fixed;
+    z-index: 2;
     right: 74px;              
     bottom: 20px;
     width: 42px; height: 42px;
@@ -154,6 +172,7 @@
       <p>Beneath the equatorial stars</p>
     </div>
     <div id="greeting">Merry Christmas</div>
+    <div id="secret-greeting" aria-hidden="true">May your Christmas be full of wonder.</div>
     <div id="gift-hint" role="status" aria-live="polite">Click the gift boxes for a surprise ✨</div>
   </div>
   
@@ -178,6 +197,7 @@ const easeInCubic   = x => x * x * x;
 const easeOutExpo   = x => x === 1 ? 1 : 1 - Math.pow(2, -10 * x);
 const easeInOutQuad = x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
 const easeInOutCubic= x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeInOutQuint= x => x < .5 ? 16 * x * x * x * x * x : 1 - Math.pow(-2 * x + 2, 5) / 2;
 const easeOutQuint  = x => 1 - Math.pow(1 - x, 5);
 
 /* ============================================================
@@ -188,11 +208,22 @@ const ctx       = canvas.getContext('2d', { alpha: false });
 let paperNoisePattern = null;
 const introEl   = document.getElementById('intro');
 const greetEl   = document.getElementById('greeting');
+const secretGreetingEl = document.getElementById('secret-greeting');
 const giftHintEl = document.getElementById('gift-hint');
 const replayBtn = document.getElementById('replay');
 let W = 1, H = 1, cx = 0, cy = 0, unit = 1, DPR = 1;
 let bgGrad = null;
 let time = 0;
+let secretGreetingTimer = 0;
+let secretGreetingVisible = false;
+let starClickCount = 0;
+let starClickTimer = 0;
+const GINGER_REACTION_DURATION = 0.8;
+const gingerReactionTimers = [0, 0];
+const DECORATION_FORMATION_WINDOW = 0.18;
+const DECORATION_FORMATION_SPAN = 1 - DECORATION_FORMATION_WINDOW;
+const TREE_FORMATION_WINDOW = 0.16;
+const TREE_FORMATION_SPAN = 1 - TREE_FORMATION_WINDOW;
 
 /* ============================================================
    色彩体系
@@ -334,6 +365,8 @@ function makeGlow(rgb, alpha) {
 let glowBlue = null, glowViolet = null;
 let bgStars = [];
 let bokeh = [];
+let shootingStar = null;
+let shootingStarWait = 12 + Math.random() * 12;
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = window.innerWidth;
@@ -390,6 +423,7 @@ const TREE_H     = 420;
 const TREE_TOP_Y = -204;
 const TREE_R     = 146;
 const TREE_POINT_SCALE = 0.56;
+const TREE_POINT_DENSITY = 1.04;
 const TIERS      = 6;
 const ARMS       = 9;
 const FOV        = 820;
@@ -451,7 +485,7 @@ function initParticles() {
       tierNoise: Math.random(),
       shell: (function () {
         const qs = Math.random();
-        return qs < 0.58 ? 0 : (qs < 0.87 ? 1 : 2);
+        return qs < 0.55 ? 0 : (qs < 0.84 ? 1 : 2);
       })(),
       shellMul: 1,
       hNorm: 0,
@@ -464,6 +498,32 @@ function initParticles() {
 // 姜饼人粒子系统 (重写：增加五官、从下到上)
 // ==========================================
 const gingerParticles = [];
+const gingerColors = {
+  brown: [220, 150, 90],
+  icing: [255, 244, 220],
+  pupil: [32, 20, 16],
+  blush: [238, 128, 125]
+};
+const gingerSpriteCache = new Map();
+function getGingerSprite(rgb) {
+  const key = rgb.join(',');
+  let sprite = gingerSpriteCache.get(key);
+  if (sprite) return sprite;
+  const size = 32;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  const gradient = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, `rgba(${key},0.95)`);
+  gradient.addColorStop(0.35, `rgba(${key},0.82)`);
+  gradient.addColorStop(0.72, `rgba(${key},0.18)`);
+  gradient.addColorStop(1, `rgba(${key},0)`);
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, size, size);
+  gingerSpriteCache.set(key, canvas);
+  return canvas;
+}
+
 function initGingerParticles() {
   gingerParticles.length = 0;
   const CW = 100, CH = 120;
@@ -474,8 +534,9 @@ function initGingerParticles() {
   g.translate(CW/2, CH/2); // 中心点 50, 60
   
   // 棕色身体和四肢
-  g.lineWidth = 22; 
-  g.strokeStyle = '#dc965a'; 
+  g.lineWidth = 23;
+  g.strokeStyle = '#dc965a';
+  g.fillStyle = '#dc965a';
   g.lineCap = 'round'; 
   g.lineJoin = 'round';
   g.beginPath();
@@ -487,38 +548,51 @@ function initGingerParticles() {
   g.stroke();
   
   // 头
-  g.beginPath(); g.arc(0, -30, 18, 0, Math.PI*2); g.fill();
+  g.beginPath(); g.arc(0, -30, 19, 0, Math.PI*2); g.fill();
   
-  // 眼睛
-  g.fillStyle = '#ffffff';
-  g.beginPath(); g.arc(-7, -35, 3, 0, Math.PI*2); g.fill();
-  g.beginPath(); g.arc(7, -35, 3, 0, Math.PI*2); g.fill();
+  // Icing eyes, dark pupils, and warm cheeks stand apart from the brown dough.
+  g.fillStyle = '#fff4dc';
+  g.beginPath(); g.arc(-7, -36, 4.8, 0, Math.PI*2); g.fill();
+  g.beginPath(); g.arc(7, -36, 4.8, 0, Math.PI*2); g.fill();
+  g.fillStyle = '#201410';
+  g.beginPath(); g.arc(-6.5, -36, 2.8, 0, Math.PI*2); g.fill();
+  g.beginPath(); g.arc(7.5, -36, 2.8, 0, Math.PI*2); g.fill();
+
+  g.fillStyle = '#ee807d';
+  g.beginPath(); g.arc(-12, -27, 4, 0, Math.PI*2); g.fill();
+  g.beginPath(); g.arc(12, -27, 4, 0, Math.PI*2); g.fill();
   
-  // 微笑
-  g.strokeStyle = '#ffffff'; g.lineWidth = 2.5;
-  g.beginPath(); g.arc(0, -28, 5, 0.1*Math.PI, 0.9*Math.PI); g.stroke();
+  g.strokeStyle = '#fff4dc'; g.lineWidth = 3.2;
+  g.beginPath(); g.arc(0, -28, 7, 0.12*Math.PI, 0.88*Math.PI); g.stroke();
   
-  // 纽扣
-  g.fillStyle = '#ffffff';
-  g.beginPath(); g.arc(0, 0, 3, 0, Math.PI*2); g.fill();
-  g.beginPath(); g.arc(0, 12, 3, 0, Math.PI*2); g.fill();
+  g.fillStyle = '#fff4dc';
+  g.beginPath(); g.arc(0, 0, 3.5, 0, Math.PI*2); g.fill();
+  g.beginPath(); g.arc(0, 12, 3.5, 0, Math.PI*2); g.fill();
 
   const data = g.getImageData(0, 0, CW, CH).data;
   const points = [];
-  // 密集采样，步长为 2
-  for (let y = 0; y < CH; y += 2) {
-    for (let x = 0; x < CW; x += 2) {
-      const i = (y * CW + x) * 4;
+  for (let y = 0; y < CH; y += 1.5) {
+    for (let x = 0; x < CW; x += 1.5) {
+      const i = (Math.floor(y) * CW + Math.floor(x)) * 4;
       if (data[i + 3] > 100) {
-        // 通过 RGB 区分白色(255)和棕色(220)
-        const isWhite = (data[i] > 240);
-        points.push({ x: x - CW/2, y: y - CH/2, isWhite });
+        const sampled = [data[i], data[i + 1], data[i + 2]];
+        let colorName = 'brown';
+        let nearestDistance = Infinity;
+        for (const [name, color] of Object.entries(gingerColors)) {
+          const distance = Math.hypot(
+            sampled[0] - color[0],
+            sampled[1] - color[1],
+            sampled[2] - color[2]
+          );
+          if (distance < nearestDistance) {
+            nearestDistance = distance;
+            colorName = name;
+          }
+        }
+        points.push({ x: x - CW/2, y: y - CH/2, colorName });
       }
     }
   }
-  
-  const colorBrown = [220, 150, 90];
-  const colorWhite = [255, 255, 255];
 
   for (const pt of points) {
     let isArm = false;
@@ -532,7 +606,7 @@ function initGingerParticles() {
       baseZ: -20 + (Math.random() - 0.5) * 20,
       isArm,
       isLeg,
-      sprite: getSprite(pt.isWhite ? colorWhite : colorBrown),
+      sprite: getGingerSprite(gingerColors[pt.colorName]),
       size: 0.8 + Math.random() * 0.8,
       alpha: 0.7 + Math.random() * 0.3,
       phase: Math.random() * Math.PI * 2,
@@ -545,6 +619,26 @@ function initGingerParticles() {
 // 礼物盒粒子系统 (重写：高密度、从下到上)
 // ==========================================
 const giftParticles = [];
+const giftSpriteCache = new Map();
+function getGiftSprite(rgb) {
+  const key = rgb.join(',');
+  let sprite = giftSpriteCache.get(key);
+  if (sprite) return sprite;
+  const size = 32;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d');
+  const gradient = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, `rgba(${key},0.95)`);
+  gradient.addColorStop(0.35, `rgba(${key},0.84)`);
+  gradient.addColorStop(0.75, `rgba(${key},0.2)`);
+  gradient.addColorStop(1, `rgba(${key},0)`);
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, size, size);
+  giftSpriteCache.set(key, canvas);
+  return canvas;
+}
+
 function initGiftParticles() {
   giftParticles.length = 0;
   const GIFT_COLS = {
@@ -561,43 +655,58 @@ function initGiftParticles() {
     const lidH = H * 0.175;
     const bodyH = H * 0.86;
     
-    const cBase = GIFT_COLS[hues[gi]];
-    const cWhite = [255, 255, 255];
+    const cBase = GIFT_COLS[hues[gi]].map(channel => Math.round(channel * 0.72));
+    const cRibbon = [255, 240, 190];
 
     // 1. 盒身网格采样（密度极高）
     for (let y = -bodyH/2; y <= bodyH/2; y+=2.5) {
       for (let x = -W/2; x <= W/2; x+=2.5) {
-        let c = cBase;
-        // 丝带部分变白
-        if (Math.abs(x) < W*0.1 || Math.abs(y) < bodyH*0.1) c = cWhite;
-        pts.push({ type: 'body', baseX: x, baseY: y, color: c, size: 0.6 + Math.random()*0.4 });
+        const ribbon = Math.abs(x) < W*0.17 || Math.abs(y) < bodyH*0.16;
+        pts.push({
+          type: 'body', baseX: x, baseY: y, ribbon,
+          color: ribbon ? cRibbon : cBase,
+          size: ribbon ? 0.9 + Math.random()*0.35 : 0.65 + Math.random()*0.3
+        });
       }
     }
 
     // 2. 盒盖网格采样
     for (let y = -bodyH/2 - lidH; y <= -bodyH/2; y+=2.5) {
       for (let x = -W/2; x <= W/2; x+=2.5) {
-        let c = cBase;
-        if (Math.abs(x) < W*0.1) c = cWhite;
-        pts.push({ type: 'lid', baseX: x, baseY: y, color: c, size: 0.6 + Math.random()*0.4 });
+        const ribbon = Math.abs(x) < W*0.17;
+        pts.push({
+          type: 'lid', baseX: x, baseY: y, ribbon,
+          color: ribbon ? cRibbon : cBase,
+          size: ribbon ? 0.9 + Math.random()*0.35 : 0.65 + Math.random()*0.3
+        });
       }
     }
     
-    // 3. 蝴蝶结
-    for (let i = 0; i < 80; i++) {
+    // 3. Two filled loops and a small knot make the bow read clearly.
+    for (let i = 0; i < 160; i++) {
+      const side = i < 70 ? -1 : 1;
       const angle = Math.random() * Math.PI * 2;
-      const r = Math.random() * R * 0.5;
+      const radius = Math.sqrt(Math.random());
       pts.push({
-        type: 'lid', 
-        baseX: Math.cos(angle) * r, 
-        baseY: -bodyH/2 - lidH - Math.sin(angle) * r * 0.5,
-        color: cWhite, 
-        size: 0.7
+        type: 'lid',
+        baseX: side * 8 + Math.cos(angle) * radius * 9,
+        baseY: -bodyH/2 - lidH - 4 + Math.sin(angle) * radius * 5.5,
+        color: cRibbon,
+        size: 0.9 + Math.random()*0.25
+      });
+    }
+    for (let i = 0; i < 24; i++) {
+      pts.push({
+        type: 'lid',
+        baseX: (Math.random() - 0.5) * 4,
+        baseY: -bodyH/2 - lidH - 4 + (Math.random() - 0.5) * 4,
+        color: cRibbon,
+        size: 1 + Math.random()*0.2
       });
     }
 
     for (const p of pts) {
-      p.sprite = getSprite(p.color);
+      p.sprite = getGiftSprite(p.color);
       p.dx = (Math.random() - 0.5) * 120; // 随机初始散落位置
       p.dy = (Math.random() - 0.5) * 120;
       p.phase = Math.random() * Math.PI * 2;
@@ -903,6 +1012,10 @@ function enterPhase(name) {
       ornamentReveal = 0; ringReveal = 0;
       garlandAlpha = 0; garlandGrow = 0; decorT = 0;
       soccerMix = 0;
+      for (const p of gingerParticles) {
+        p.sx = cx + (Math.random() - 0.5) * W * 0.9;
+        p.sy = cy + (Math.random() - 0.5) * H * 0.9;
+      }
       for (const p of particles) {
         p.sx = p.x; p.sy = p.y; p.sz = p.z;
         p.startAlpha = p.alphaMul;
@@ -914,12 +1027,6 @@ function enterPhase(name) {
     else if (name === 'TREE_HOLD') {
       decorT = 0; ringReveal = 0;
       garlandAlpha = 1; garlandGrow = 0; ornamentReveal = 0;
-      
-      // 重置姜饼人的起始位置
-      for (const p of gingerParticles) {
-        p.sx = (Math.random() - 0.5) * 800 * unit;
-        p.sy = (Math.random() - 0.5) * 800 * unit;
-      }
     }
     else if (name === 'DISSOLVE') {
       for (const p of particles) {
@@ -1009,13 +1116,14 @@ function updateParticles(dt, prog) {
       case 'TREE_FORM': {
         const normalizedY = clamp01((p.ty - TREE_TOP_Y) / TREE_H);
         const progress = easeInOutCubic(prog);
-        const local = clamp01((progress - normalizedY) / 0.09);
-        const e = easeOutCubic(local);
+        const delay = normalizedY * TREE_FORMATION_SPAN;
+        const local = clamp01((progress - delay) / TREE_FORMATION_WINDOW);
+        const e = easeInOutQuint(local);
         const swirl = (1 - e) * 0.20 * p.spinDir;
         const ca = Math.cos(swirl), sa = Math.sin(swirl);
         const rx = p.tx * ca - p.tz * sa;
         const rz = p.tx * sa + p.tz * ca;
-        const lift = Math.sin(Math.PI * local) * 3;
+        const lift = Math.sin(Math.PI * e) * 2.4;
         p.x = lerp(p.sx, rx, e);
         p.y = lerp(p.sy, p.ty, e) + lift;
         p.z = lerp(p.sz, rz, e);
@@ -1117,21 +1225,33 @@ const fwParts = [];
 const rockets = [];
 let fwTimer = 0;
 function spawnSpark(x, y, vx, vy, col, life, size, grav, drag) {
-  if (fwParts.length > 1200) return;
-  fwParts.push({
+  if (fwParts.length > 1200) return null;
+  const spark = {
     x, y, px: x, py: y,
     vx, vy,
     r: col[0], g: col[1], b: col[2],
     life, maxLife: life, size,
     grav: grav === undefined ? 52 : grav,
     drag: drag === undefined ? 1.65 : drag,
-  });
+    age: 0,
+  };
+  fwParts.push(spark);
+  return spark;
+}
+function isShapeFirework(type) {
+  return type === 'heart';
+}
+function fireworkShapeRadius(scale = 1) {
+  return Math.min(110, Math.max(58, Math.min(W, H) * 0.14)) * scale;
 }
 function launchRocket(x, targetY, customCol, delay = 0, type = 'burst') {
+  const isShape = isShapeFirework(type);
+  const margin = Math.min(fireworkShapeRadius(1.05) + 4, Math.min(W, H) * 0.48);
+  const targetX = x + (Math.random() - 0.5) * W * 0.06;
   rockets.push({
     x0: x, y0: H + 12,
-    x1: x + (Math.random() - 0.5) * W * 0.06,
-    y1: targetY,
+    x1: isShape ? Math.max(margin, Math.min(W - margin, targetX)) : targetX,
+    y1: isShape ? Math.max(margin, Math.min(H - margin, targetY)) : targetY,
     x, y: H + 12, px: x, py: H + 12,
     t: -delay,
     dur: 0.66 + Math.random() * 0.24,
@@ -1139,12 +1259,31 @@ function launchRocket(x, targetY, customCol, delay = 0, type = 'burst') {
     type,
   });
 }
+function getHeartFireworkPoint(index, count, radius) {
+  const angle = (index / count) * Math.PI * 2;
+  const x = 16 * Math.pow(Math.sin(angle), 3);
+  const y = 13 * Math.cos(angle) - 5 * Math.cos(2 * angle) -
+            2 * Math.cos(3 * angle) - Math.cos(4 * angle);
+  return { x: x * radius / 16, y: -(y - 5.5) * radius / 11.5 };
+}
 function explode(screenX, screenY, col, scale = 1.0, type = 'burst') {
   const count = Math.floor((96 + Math.random() * 50) * scale);
   const speed = (140 + Math.random() * 115) * scale;
+  const isShape = isShapeFirework(type);
+  const shapeRadius = fireworkShapeRadius(scale);
   for (let i = 0; i < count; i++) {
     let a, sp, grav = 52, drag = 1.65, life;
-    if (type === 'ring') {
+    let target = null;
+    if (isShape) {
+      target = getHeartFireworkPoint(i, count, shapeRadius);
+      target.x += (Math.random() - 0.5) * 5;
+      target.y += (Math.random() - 0.5) * 5;
+      a = Math.atan2(target.y, target.x) + (Math.random() - 0.5) * 0.22;
+      sp = speed * (0.34 + Math.random() * 0.22);
+      grav = 38;
+      drag = 1.8;
+      life = 1.8 + Math.random() * 0.55;
+    } else if (type === 'ring') {
       a  = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.18;
       sp = speed * (0.80 + Math.random() * 0.38);
       life = 1.0 + Math.random() * 0.9;
@@ -1164,10 +1303,30 @@ function explode(screenX, screenY, col, scale = 1.0, type = 'burst') {
       life = 0.95 + Math.random() * 1.1;
     }
     const c = Math.random() < 0.22 ? [255, 255, 255] : col;
-    spawnSpark(screenX, screenY, Math.cos(a) * sp, Math.sin(a) * sp,
-               c, life, (0.9 + Math.random() * 1.2) * scale, grav, drag);
+    const spark = spawnSpark(screenX, screenY, Math.cos(a) * sp, Math.sin(a) * sp,
+                             c, life, (0.9 + Math.random() * 1.2) * scale, grav, drag);
+    if (spark && target) {
+      spark.shapeTargetX = screenX + target.x;
+      spark.shapeTargetY = screenY + target.y;
+      spark.shapeDelay = 0.12 + Math.random() * 0.12;
+      spark.shapeDuration = 0.38 + Math.random() * 0.20;
+      spark.shapePhase = Math.random() * Math.PI * 2;
+    }
   }
   spawnSpark(screenX, screenY, 0, 0, [255, 255, 255], 0.22, 6 * scale, 0, 3);
+}
+function triggerGoldenFireworks(x, y) {
+  const burstY = y + 22 * unit;
+  explode(x, burstY, [255, 214, 130], 1.15, 'ring');
+  explode(x, burstY, [255, 244, 208], 0.65, 'burst');
+}
+function chooseFireworkType() {
+  const roll = Math.random();
+  if (roll < 0.90) {
+    const traditional = ['burst', 'ring', 'willow', 'palm'];
+    return traditional[(Math.random() * traditional.length) | 0];
+  }
+  return 'heart';
 }
 function updateFireworks(dt) {
   const enabled =
@@ -1183,14 +1342,13 @@ function updateFireworks(dt) {
       const side = Math.random() < 0.5 ? -1 : 1;
       const x = cx + side * W * (0.16 + Math.random() * 0.34);
       const y = H * (0.06 + Math.random() * 0.42);
-      const types = ['burst', 'ring', 'willow', 'palm'];
-      launchRocket(x, y, null, 0, types[(Math.random() * types.length) | 0]);
+      launchRocket(x, y, null, 0, chooseFireworkType());
       if (Math.random() < 0.42) {
         const side2 = -side;
         launchRocket(cx + side2 * W * (0.20 + Math.random() * 0.30),
                      H * (0.05 + Math.random() * 0.35), null,
                      0.10 + Math.random() * 0.2,
-                     types[(Math.random() * types.length) | 0]);
+                     chooseFireworkType());
       }
     }
   }
@@ -1208,11 +1366,22 @@ function updateFireworks(dt) {
   let w = 0;
   for (let i = 0; i < fwParts.length; i++) {
     const s = fwParts[i];
+    s.age += dt;
     s.px = s.x; s.py = s.y;
     s.x += s.vx * dt; s.y += s.vy * dt;
     s.vy += s.grav * dt;
     const d = Math.exp(-s.drag * dt);
     s.vx *= d; s.vy *= d;
+    if (s.shapeTargetX !== undefined) {
+      const formation = easeOutCubic(clamp01((s.age - s.shapeDelay) / s.shapeDuration));
+      const release = easeInOutCubic(clamp01((s.age - 1.05) / 0.45));
+      const strength = formation * (1 - release);
+      const targetX = s.shapeTargetX + Math.sin(s.age * 4 + s.shapePhase) * 1.5;
+      const targetY = s.shapeTargetY + Math.cos(s.age * 4 + s.shapePhase) * 1.5;
+      const follow = Math.min(1, dt * 10 * strength);
+      s.x = lerp(s.x, targetX, follow);
+      s.y = lerp(s.y, targetY, follow);
+    }
     s.life -= dt;
     if (s.life > 0) fwParts[w++] = s;
   }
@@ -1341,7 +1510,7 @@ function sampleBlessingText() {
   const c = document.createElement('canvas');
   c.width = CW; c.height = CH;
   const g = c.getContext('2d');
-  const FONT = '400 196px "Parisienne", "Allura", cursive';
+  const FONT = '400 196px "Great Vibes", "Allura", "Parisienne", cursive';
   g.font = FONT;
   g.fillStyle = '#fff'; g.strokeStyle = '#fff';
   g.lineWidth = 3.2;
@@ -1448,7 +1617,7 @@ function burstBlessing(r) {
   explode(sx, sy, [195, 235, 255], 1.7, 'burst');
   explode(sx - W * 0.105, sy - H * 0.030, [255, 240, 205], 0.70, 'ring');
   explode(sx + W * 0.110, sy + H * 0.022, [228, 212, 255], 0.70, 'ring');
-  const cols = [[255, 206, 128], [255, 226, 168], [255, 245, 214]];
+  const cols = [[255, 255, 255], [232, 246, 255], [205, 231, 250]];
   const all = [];
   for (const w of textWords) for (const pt of w.pts) all.push(pt);
   all.sort((a, b) => a.x - b.x);
@@ -1597,6 +1766,71 @@ function drawBgStars() {
   }
   ctx.globalAlpha = 1;
 }
+function updateShootingStar(dt) {
+  if (shootingStar) {
+    shootingStar.t += dt;
+    if (shootingStar.t >= shootingStar.duration) {
+      shootingStar = null;
+      shootingStarWait = 16 + Math.random() * 18;
+    }
+    return;
+  }
+
+  shootingStarWait -= dt;
+  if (shootingStarWait > 0) return;
+  const direction = Math.random() < 0.5 ? 1 : -1;
+  const startY = H * (0.05 + Math.random() * 0.28);
+  shootingStar = {
+    x0: direction > 0 ? -24 : W + 24,
+    y0: startY,
+    x1: direction > 0 ? W + 24 : -24,
+    y1: Math.min(H * 0.55, startY + H * (0.10 + Math.random() * 0.14)),
+    t: 0,
+    duration: 1.35 + Math.random() * 0.45
+  };
+}
+function drawShootingStar() {
+  if (!shootingStar) return;
+  const progress = clamp01(shootingStar.t / shootingStar.duration);
+  const travel = easeInOutQuad(progress);
+  const x = lerp(shootingStar.x0, shootingStar.x1, travel);
+  const y = lerp(shootingStar.y0, shootingStar.y1, travel);
+  const dx = shootingStar.x1 - shootingStar.x0;
+  const dy = shootingStar.y1 - shootingStar.y0;
+  const distance = Math.hypot(dx, dy) || 1;
+  const tailLength = Math.min(110, Math.max(54, W * 0.14)) * unit;
+  const tailX = x - dx / distance * tailLength;
+  const tailY = y - dy / distance * tailLength;
+  const fade = Math.min(1, progress * 8, (1 - progress) * 5);
+  const glowRadius = 9 * unit;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = fade;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(tailX, tailY);
+  ctx.lineTo(x, y);
+  ctx.strokeStyle = 'rgba(133, 198, 255, 0.22)';
+  ctx.lineWidth = Math.max(2, 4 * unit);
+  ctx.stroke();
+
+  const trail = ctx.createLinearGradient(tailX, tailY, x, y);
+  trail.addColorStop(0, 'rgba(156, 211, 255, 0)');
+  trail.addColorStop(0.68, 'rgba(184, 225, 255, 0.42)');
+  trail.addColorStop(1, 'rgba(255, 255, 255, 0.92)');
+  ctx.strokeStyle = trail;
+  ctx.lineWidth = Math.max(0.9, 1.35 * unit);
+  ctx.stroke();
+
+  const halo = ctx.createRadialGradient(x, y, 0, x, y, glowRadius);
+  halo.addColorStop(0, 'rgba(255, 255, 255, 0.82)');
+  halo.addColorStop(0.24, 'rgba(192, 229, 255, 0.42)');
+  halo.addColorStop(1, 'rgba(125, 190, 255, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(x - glowRadius, y - glowRadius, glowRadius * 2, glowRadius * 2);
+  ctx.restore();
+}
 function drawFireworks() {
   for (const r of rockets) {
     if (r.t < 0) continue;
@@ -1688,7 +1922,8 @@ function drawParticles() {
     }
     if (phase === 'TREE_FORM' || phase === 'TREE_HOLD' ||
         phase === 'REPLAY_TREE' || phase === 'REPLAY_SHOW') {
-      sz *= TREE_POINT_SCALE * (phase === 'TREE_FORM' ? (p.growthScale || 1) : 1);
+      const density = p.role === 'foliage' || p.role === 'core' ? TREE_POINT_DENSITY : 1;
+      sz *= TREE_POINT_SCALE * density * (phase === 'TREE_FORM' ? (p.growthScale || 1) : 1);
     }
 
     if (mix > 0) {
@@ -1736,9 +1971,15 @@ function drawParticles() {
 }
 
 // 绘制姜饼人（从下往上生长）
+function getTreeFormationProgress() {
+  if (phase === 'TREE_FORM') return easeInOutCubic(phaseProg);
+  return phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW' ? 1 : 0;
+}
+
 function drawGingerParticles() {
-  if (giftAlpha <= 0.01) return;
-  ctx.globalCompositeOperation = 'lighter';
+  const formation = getTreeFormationProgress();
+  if (formation <= 0.01) return;
+  ctx.globalCompositeOperation = 'source-over';
   
   const baseY = TREE_TOP_Y + TREE_H + 20;
   const leftX = -Math.min(200, W / unit * 0.25);
@@ -1752,29 +1993,32 @@ function drawGingerParticles() {
   }
   const rangeY = maxY - minY;
 
-  const drawSingleGinger = (centerX, flip, dancePhaseOffset) => {
+  const drawSingleGinger = (centerX, flip, dancePhaseOffset, reactionIndex) => {
+    const reactionT = 1 - gingerReactionTimers[reactionIndex] / GINGER_REACTION_DURATION;
+    const reaction = gingerReactionTimers[reactionIndex] > 0
+      ? Math.sin(Math.PI * clamp01(reactionT))
+      : 0;
     for (const p of gingerParticles) {
+      const normY = 1 - (p.baseY - minY) / rangeY;
+      const delay = normY * DECORATION_FORMATION_SPAN;
+      const localEase = easeInOutQuint(clamp01((formation - delay) / DECORATION_FORMATION_WINDOW));
       let wx = centerX + p.baseX * (flip ? -1 : 1);
       let wy = baseY + p.baseY; 
       
       const danceT = time * 5 + p.phase + dancePhaseOffset;
-      const bounce = Math.sin(time * 5 + dancePhaseOffset) * 3;
+      const bounce = Math.sin(time * 5 + dancePhaseOffset) * 3 * localEase;
       
       if (p.isArm) {
-        wx += Math.sin(danceT) * 5 * (flip ? -1 : 1);
-        wy += Math.cos(danceT) * 4;
+        wx += Math.sin(danceT) * 5 * (flip ? -1 : 1) * localEase;
+        wy += Math.cos(danceT) * 4 * localEase;
       } else if (p.isLeg) {
-        wx += Math.sin(danceT + Math.PI) * 4 * (flip ? -1 : 1);
+        wx += Math.sin(danceT + Math.PI) * 4 * (flip ? -1 : 1) * localEase;
       } else {
         wy += bounce;
       }
+      wy -= reaction * (p.isArm ? 8 : 4);
       
       const pj = projectPoint(wx, wy, p.baseZ, 0); 
-      
-      // 计算生长延迟：0 是脚底，1 是头顶
-      const normY = 1 - (p.baseY - minY) / rangeY;
-      const delay = normY * 0.7;
-      const localEase = easeOutCubic(clamp01((giftAlpha - delay) / 0.3));
       
       const sx = lerp(p.sx, pj.sx, localEase);
       const sy = lerp(p.sy, pj.sy, localEase);
@@ -1788,10 +2032,26 @@ function drawGingerParticles() {
     }
   };
   
-  drawSingleGinger(leftX, false, 0);
-  drawSingleGinger(rightX, true, Math.PI);
+  drawSingleGinger(leftX, false, 0, 0);
+  drawSingleGinger(rightX, true, Math.PI, 1);
   
   ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function gingerHitAt(mx, my) {
+  if (getTreeFormationProgress() < 0.85) return -1;
+  const baseY = TREE_TOP_Y + TREE_H + 20;
+  const centers = [
+    -Math.min(200, W / unit * 0.25),
+    Math.min(200, W / unit * 0.25)
+  ];
+  for (let i = 0; i < centers.length; i++) {
+    const center = projectPoint(centers[i], baseY, 0, 0);
+    if (Math.abs(mx - center.sx) < 36 * center.scale * unit &&
+        Math.abs(my - center.sy) < 62 * center.scale * unit) return i;
+  }
+  return -1;
 }
 
 function drawTopStar() {
@@ -1800,26 +2060,32 @@ function drawTopStar() {
   if (phase === 'INTRO') currentRot = 0;
   const tip = projectPoint(0, TREE_TOP_Y - 16, 0, currentRot);
   const sx = tip.sx, sy = tip.sy;
-  const breath = 0.92 + 0.08 * Math.sin(time * 3.0);
-  const outerR = 15 * unit * breath * tip.scale;
+  const breath = 0.95 + 0.05 * Math.sin(time * 3.0);
+  const outerR = 15.5 * unit * breath * tip.scale;
   const innerR = outerR * 0.52;
-  const haloR  = 36 * unit * tip.scale;
+  const haloR  = 39 * unit * tip.scale;
+  const twinkle = 0.5 + 0.5 * Math.sin(time * 2.8);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
   const grd = ctx.createRadialGradient(sx, sy, 0, sx, sy, haloR);
-  grd.addColorStop(0,    `rgba(255, 248, 220, ${0.44 * starAlpha})`);
-  grd.addColorStop(0.45, `rgba(160, 215, 255, ${0.17 * starAlpha})`);
+  grd.addColorStop(0,    `rgba(248, 253, 255, ${0.34 * starAlpha})`);
+  grd.addColorStop(0.28, `rgba(198, 231, 255, ${0.18 * starAlpha})`);
+  grd.addColorStop(0.62, `rgba(137, 199, 250, ${0.12 * starAlpha})`);
   grd.addColorStop(1,    'rgba(80, 150, 220, 0)');
   ctx.globalAlpha = 1;
   ctx.fillStyle = grd;
   ctx.fillRect(sx - haloR, sy - haloR, haloR * 2, haloR * 2);
+  ctx.globalCompositeOperation = 'source-over';
 
-  const drawStarShape = (scale, alphaMul, col) => {
+  const drawStarShape = (scale, alphaMul, fill, outline, offsetY = 0) => {
     const OR = outerR * scale, IR = innerR * scale;
     ctx.beginPath();
     const pts = [];
     for (let i = 0; i < 10; i++) {
       const r = (i % 2 === 0) ? OR : IR;
       const angle = -Math.PI / 2 + (i * Math.PI) / 5;
-      pts.push({ x: sx + Math.cos(angle) * r, y: sy + Math.sin(angle) * r });
+      pts.push({ x: sx + Math.cos(angle) * r, y: sy + offsetY + Math.sin(angle) * r });
     }
     const firstMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
     ctx.moveTo(firstMid.x, firstMid.y);
@@ -1830,13 +2096,80 @@ function drawTopStar() {
     }
     ctx.closePath();
     ctx.globalAlpha = starAlpha * alphaMul;
-    ctx.fillStyle = col;
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (outline) {
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = Math.max(0.65, 0.75 * unit * tip.scale);
+      ctx.stroke();
+    }
+  };
+  const face = ctx.createLinearGradient(sx - outerR, sy - outerR, sx + outerR, sy + outerR);
+  face.addColorStop(0, '#FFFFFF');
+  face.addColorStop(0.42, '#DCEFFF');
+  face.addColorStop(0.72, '#F8FCFF');
+  face.addColorStop(1, '#B9E2FF');
+  const inset = ctx.createLinearGradient(sx - outerR * 0.4, sy - outerR * 0.4,
+                                         sx + outerR * 0.4, sy + outerR * 0.4);
+  inset.addColorStop(0, '#FFFFFF');
+  inset.addColorStop(0.55, '#EAF7FF');
+  inset.addColorStop(1, '#C8E8FF');
+
+  drawStarShape(1.1, 0.52, '#73B7E5', null, 1.0 * unit);
+  drawStarShape(1.0, 0.98, face, 'rgba(218, 242, 255, 0.92)');
+  drawStarShape(0.56, 0.92, inset, 'rgba(255, 255, 255, 0.72)');
+
+  ctx.globalAlpha = starAlpha * 0.16;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = Math.max(0.5, 0.6 * unit * tip.scale);
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++) {
+    const angle = -Math.PI / 2 + i * Math.PI * 2 / 5;
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + Math.cos(angle) * outerR * 0.86,
+               sy + Math.sin(angle) * outerR * 0.86);
+  }
+  ctx.stroke();
+
+  const coreR = outerR * 0.13;
+  const core = ctx.createRadialGradient(sx, sy, 0, sx, sy, outerR * 0.34);
+  core.addColorStop(0, `rgba(255, 255, 255, ${0.72 * starAlpha})`);
+  core.addColorStop(0.45, `rgba(174, 221, 255, ${0.28 * starAlpha})`);
+  core.addColorStop(1, 'rgba(174, 221, 255, 0)');
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = core;
+  ctx.fillRect(sx - outerR * 0.34, sy - outerR * 0.34, outerR * 0.68, outerR * 0.68);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = starAlpha * 0.9;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - coreR);
+  ctx.lineTo(sx + coreR * 0.72, sy);
+  ctx.lineTo(sx, sy + coreR);
+  ctx.lineTo(sx - coreR * 0.72, sy);
+  ctx.closePath();
+  ctx.fill();
+
+  const drawGlint = (x, y, radius, alpha) => {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = starAlpha * alpha;
+    ctx.fillStyle = '#FFFDF5';
+    ctx.beginPath();
+    ctx.moveTo(x, y - radius * 2);
+    ctx.lineTo(x + radius * 0.38, y - radius * 0.38);
+    ctx.lineTo(x + radius * 2, y);
+    ctx.lineTo(x + radius * 0.38, y + radius * 0.38);
+    ctx.lineTo(x, y + radius * 2);
+    ctx.lineTo(x - radius * 0.38, y + radius * 0.38);
+    ctx.lineTo(x - radius * 2, y);
+    ctx.lineTo(x - radius * 0.38, y - radius * 0.38);
+    ctx.closePath();
     ctx.fill();
   };
-  drawStarShape(1.35, 0.20, 'rgba(200, 238, 255, 1)');
-  drawStarShape(1.0, 1.0, '#FFFDF5');
-  drawStarShape(0.55, 1.0, '#FFFFFF');
-  ctx.globalAlpha = 1;
+  drawGlint(sx - outerR * 1.12, sy + outerR * 0.18, 1.0 * unit, 0.18 + twinkle * 0.24);
+  drawGlint(sx + outerR * 1.14, sy - outerR * 0.24, 0.9 * unit, 0.14 + (1 - twinkle) * 0.20);
+  ctx.restore();
 }
 function drawBlessing() {
   if (blessingAlpha <= 0.01 && !blessShock) return;
@@ -2240,7 +2573,8 @@ function initPaperTexture() {
 
 /* --- 新的粒子礼物盒渲染（高密度、从下往上生长） --- */
 function drawGifts() {
-  if (giftAlpha < 0.01) return;
+  const formation = getTreeFormationProgress();
+  if (formation < 0.01) return;
   const baseY = TREE_TOP_Y + TREE_H + 30;
   
   // 更新投影位置
@@ -2260,14 +2594,14 @@ function drawGifts() {
     const b = s.b;
     const pjBase = projectPoint(b.dx * 1.05, baseY + b.dy * 0.2, b.dy * 2.0 + 50, 0);
     const scale = pjBase.scale * unit * 1.35;
-    ctx.fillStyle = `rgba(4,10,24,${0.18 * giftAlpha})`;
+    ctx.fillStyle = `rgba(4,10,24,${0.18 * formation})`;
     ctx.beginPath();
     ctx.ellipse(b.sx, b.sy + 25 * scale, 35 * scale, 12 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // 2. 画粒子
-  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalCompositeOperation = 'source-over';
   for (const s of sorted) {
     const b = s.b;
     const particles = giftParticles[b.idx];
@@ -2292,11 +2626,12 @@ function drawGifts() {
     for (const p of particles) {
       // 生长延迟：0 是底部，1 是顶部
       const normY = 1 - (p.baseY - minY) / rangeY;
-      const delay = normY * 0.6;
-      const localEase = easeOutCubic(clamp01((giftAlpha - delay) / 0.4));
+      const delay = normY * DECORATION_FORMATION_SPAN;
+      const localEase = easeInOutQuint(clamp01((formation - delay) / DECORATION_FORMATION_WINDOW));
       
       let px = lerp(bx + p.dx, bx + p.baseX * scale, localEase);
       let py = lerp(by + p.dy, by + p.baseY * scale, localEase);
+      py -= Math.sin(Math.PI * localEase) * 1.8 * scale;
       
       // 盒盖打开
       if (p.type === 'lid') {
@@ -2308,7 +2643,7 @@ function drawGifts() {
         py = by - lidLift + lx * Math.sin(lidRot) + ly * Math.cos(lidRot);
       }
       
-      const alpha = localEase * 0.9 * (0.5 + 0.5 * Math.sin(time * 3 + p.phase));
+      const alpha = localEase * 0.9 * (0.84 + 0.16 * Math.sin(time * 3 + p.phase));
       if (alpha < 0.02) continue;
       
       const sz = p.size * scale * 1.8;
@@ -2396,6 +2731,7 @@ function render() {
   drawAmbient();
   drawBokeh();
   drawBgStars();
+  drawShootingStar();
   drawTreeBody();
 
   drawTreeRings(ringBack);
@@ -2438,6 +2774,7 @@ function updateUI() {
       hintA = 1;
     }
   }
+  if (paper.on || paper.queue > 0) greetA = 0;
   if (giftHintWait > 0) {
     hintA = Math.min(1, giftHintWait * 2);
   }
@@ -2445,6 +2782,12 @@ function updateUI() {
   introEl.style.opacity = introA.toFixed(3);
   greetEl.style.opacity = greetA.toFixed(3);
   giftHintEl.style.opacity = hintA.toFixed(3);
+  const showSecretGreeting = secretGreetingTimer > 0;
+  if (showSecretGreeting !== secretGreetingVisible) {
+    secretGreetingVisible = showSecretGreeting;
+    secretGreetingEl.classList.toggle('is-visible', showSecretGreeting);
+    secretGreetingEl.setAttribute('aria-hidden', showSecretGreeting ? 'false' : 'true');
+  }
   
   if (typeof musicOn !== 'undefined') {
     const shouldHint = (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') && !musicOn;
@@ -2457,6 +2800,13 @@ function tick(now) {
   lastT = now;
   time += dt;
   driftT += dt;
+  starClickTimer = Math.max(0, starClickTimer - dt);
+  if (starClickTimer === 0) starClickCount = 0;
+  secretGreetingTimer = Math.max(0, secretGreetingTimer - dt);
+  for (let i = 0; i < gingerReactionTimers.length; i++) {
+    gingerReactionTimers[i] = Math.max(0, gingerReactionTimers[i] - dt);
+  }
+  updateShootingStar(dt);
 
   const ph = resolvePhase(time);
   if (ph.name !== phase) {
@@ -2533,10 +2883,29 @@ replayBtn.addEventListener('click', () => {
 // 礼物点击
 canvas.addEventListener('pointerdown', (e) => {
   if (paper.on) { paper.closing = true; return; }
-  if (giftAlpha < 0.3) return;
   const rect = canvas.getBoundingClientRect();
   const mx = (e.clientX - rect.left) * (W / rect.width);
   const my = (e.clientY - rect.top) * (H / rect.height);
+
+  const starPoint = projectPoint(0, TREE_TOP_Y - 16, 0, rotY);
+  if (starAlpha > 0.85 && Math.hypot(mx - starPoint.sx, my - starPoint.sy) < 24 * unit) {
+    starClickCount = starClickTimer > 0 ? starClickCount + 1 : 1;
+    starClickTimer = 2.4;
+    if (starClickCount >= 3) {
+      triggerGoldenFireworks(starPoint.sx, starPoint.sy);
+      starClickCount = 0;
+      starClickTimer = 0;
+    }
+    return;
+  }
+
+  const gingerIndex = gingerHitAt(mx, my);
+  if (gingerIndex >= 0) {
+    gingerReactionTimers[gingerIndex] = GINGER_REACTION_DURATION;
+    secretGreetingTimer = 3.2;
+    return;
+  }
+  if (giftAlpha < 0.3) return;
   
   for (const b of gifts) {
     const dx = mx - b.sx, dy = my - b.sy;
