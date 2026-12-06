@@ -14,8 +14,10 @@
     font-family:'Cormorant Garamond','Times New Roman',serif;
     -webkit-font-smoothing:antialiased;
     user-select:none;-webkit-tap-highlight-color:transparent;
+    transition:background-color .65s ease;
   }
-  #scene{position:fixed;inset:0;z-index:0;display:block;touch-action:none;cursor:default}
+  body.traditional-theme{background:#03120a}
+  #scene{position:fixed;inset:0;z-index:0;display:block;touch-action:pan-y;cursor:default}
   #ui{position:fixed;inset:0;z-index:1;pointer-events:none}
   #intro{
     position:absolute;
@@ -51,7 +53,7 @@
     text-shadow:0 0 14px rgba(130,195,250,.24);
     white-space:nowrap;
     opacity:0;
-    transition:opacity .45s ease;
+    transition:opacity .45s ease,color .65s ease,text-shadow .65s ease;
   }
   #secret-greeting{
     position:absolute;
@@ -64,7 +66,7 @@
     text-shadow:0 0 12px rgba(145,205,250,.32);
     white-space:nowrap;
     opacity:0;
-    transition:opacity .45s ease;
+    transition:opacity .45s ease,color .65s ease,text-shadow .65s ease;
   }
   #secret-greeting.is-visible{opacity:1}
   #gift-hint{
@@ -79,8 +81,9 @@
     text-shadow:0 0 10px rgba(120,180,235,.35);
     white-space:nowrap;
     opacity:0;
-    transition:opacity .8s ease;
+    transition:opacity .8s ease,color .65s ease,text-shadow .65s ease;
   }
+  #intro h1,#intro p{transition:color .65s ease,text-shadow .65s ease}
   #replay{
     position:fixed;
     z-index:2;
@@ -144,6 +147,63 @@
     border-color: rgba(140,190,245,.42);
     box-shadow: 0 0 14px rgba(120,185,240,.28);
   }
+  #theme-toggle {
+    position:fixed;
+    z-index:2;
+    right:128px;
+    bottom:20px;
+    width:42px;height:42px;
+    border-radius:50%;
+    border:1px solid rgba(140,190,245,.18);
+    background:rgba(9,22,44,.5);
+    color:#8FB3D8;
+    font-family:'Cormorant Garamond',serif;
+    font-size:19px;
+    line-height:1;
+    cursor:pointer;
+    transition:background .3s ease,color .3s ease,border-color .3s ease,box-shadow .3s ease,transform .3s ease;
+  }
+  #theme-toggle:hover{
+    background:rgba(22,44,82,.72);
+    color:#D6E8FA;
+    border-color:rgba(140,190,245,.4);
+    transform:scale(1.06);
+  }
+  #theme-toggle:active{transform:scale(.93)}
+  body.traditional-theme #theme-toggle{
+    color:#F3D889;
+    border-color:rgba(227,184,85,.48);
+    box-shadow:0 0 14px rgba(223,170,59,.18);
+  }
+  body.traditional-theme #theme-toggle:hover{
+    color:#FFF0BC;
+    border-color:rgba(255,215,112,.68);
+    background:rgba(39,30,15,.68);
+  }
+  body.traditional-theme #replay,
+  body.traditional-theme #music-toggle{
+    color:#E3C36F;
+    border-color:rgba(224,180,76,.32);
+  }
+  body.traditional-theme #replay:hover,
+  body.traditional-theme #music-toggle:hover{
+    color:#FFF0BC;
+    border-color:rgba(255,215,112,.62);
+    background:rgba(39,30,15,.68);
+  }
+  body.traditional-theme #music-toggle[aria-pressed="true"]{
+    box-shadow:0 0 14px rgba(223,170,59,.28);
+  }
+  body.traditional-theme #music-toggle.hint{animation:musicHintTraditional 2.4s ease-in-out infinite}
+  @keyframes musicHintTraditional{
+    0%,100%{box-shadow:0 0 0 rgba(220,165,55,0)}
+    50%{box-shadow:0 0 18px rgba(232,181,70,.38)}
+  }
+  body.traditional-theme #intro h1,
+  body.traditional-theme #greeting,
+  body.traditional-theme #secret-greeting{color:#F6E5B5;text-shadow:0 0 16px rgba(242,192,83,.28)}
+  body.traditional-theme #intro p,
+  body.traditional-theme #gift-hint{color:#D8C27E;text-shadow:0 0 10px rgba(231,182,70,.3)}
   #music-toggle.hint { animation: musicHint 2.4s ease-in-out infinite; }
   @keyframes musicHint {
     0%, 100% { box-shadow: 0 0 0 rgba(120,185,240,0); }
@@ -160,6 +220,12 @@
       bottom: max(14px, env(safe-area-inset-bottom));
       width: 48px; height: 48px;
       font-size: 19px;
+    }
+    #theme-toggle{
+      right:calc(max(14px,env(safe-area-inset-right)) + 120px);
+      bottom:max(14px,env(safe-area-inset-bottom));
+      width:48px;height:48px;
+      font-size:21px;
     }
   }
 </style>
@@ -185,6 +251,8 @@
   <button id="music-toggle" aria-label="Toggle background music" aria-pressed="false" title="Music">
     <span class="note">♪</span><span class="slash"></span>
   </button>
+  <button id="theme-toggle" aria-label="Switch to traditional Christmas theme" aria-pressed="false"
+          title="Switch colour theme">◐</button>
 
 <script>
 (() => {
@@ -211,19 +279,52 @@ const greetEl   = document.getElementById('greeting');
 const secretGreetingEl = document.getElementById('secret-greeting');
 const giftHintEl = document.getElementById('gift-hint');
 const replayBtn = document.getElementById('replay');
+const themeToggleBtn = document.getElementById('theme-toggle');
 let W = 1, H = 1, cx = 0, cy = 0, unit = 1, DPR = 1;
 let bgGrad = null;
+let bgGradTraditional = null;
 let time = 0;
+let themeMix = 0;
+let themeTarget = 0;
 let secretGreetingTimer = 0;
 let secretGreetingVisible = false;
 let starClickCount = 0;
 let starClickTimer = 0;
 const GINGER_REACTION_DURATION = 0.8;
 const gingerReactionTimers = [0, 0];
-const DECORATION_FORMATION_WINDOW = 0.18;
+const DECORATION_FORMATION_WINDOW = 0.20;
 const DECORATION_FORMATION_SPAN = 1 - DECORATION_FORMATION_WINDOW;
-const TREE_FORMATION_WINDOW = 0.16;
+const TREE_FORMATION_WINDOW = 0.20;
 const TREE_FORMATION_SPAN = 1 - TREE_FORMATION_WINDOW;
+
+function mixThemeColor(base, traditional, mix = themeMix) {
+  return base.map((value, i) => Math.round(lerp(value, traditional[i], mix)));
+}
+function rgbCss(rgb) {
+  return `rgb(${rgb.join(',')})`;
+}
+function rgbaCss(rgb, alpha) {
+  return `rgba(${rgb.join(',')},${alpha})`;
+}
+function drawThemeImage(base, traditional, x, y, width, height, alpha = 1) {
+  if (themeMix < 0.001 || !traditional) {
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(base, x, y, width, height);
+    return;
+  }
+  if (themeMix < 0.999) {
+    ctx.globalAlpha = alpha * (1 - themeMix);
+    ctx.drawImage(base, x, y, width, height);
+  }
+  ctx.globalAlpha = alpha * themeMix;
+  ctx.drawImage(traditional, x, y, width, height);
+}
+function traditionalFireworkColor(rgb) {
+  if (rgb[0] > 235 && rgb[1] > 180 && rgb[2] < 215) return [255, 211, 105];
+  if (rgb[0] > rgb[1] * 1.12 && rgb[0] > rgb[2] * 1.05) return [218, 42, 52];
+  if (rgb[2] > rgb[0] * 1.12 || rgb[1] > rgb[0] * 1.12) return [47, 150, 70];
+  return [255, 220, 126];
+}
 
 /* ============================================================
    色彩体系
@@ -237,6 +338,25 @@ const PAL = {
   white: [255, 255, 255],
   gold : [255, 232, 165],
 };
+const TRADITIONAL_TREE_COLORS = {
+  foliage: [[18, 83, 39], [27, 115, 49], [47, 142, 62]],
+  core: [[12, 57, 30], [25, 88, 42], [39, 111, 51]],
+  ribbon: [[190, 33, 47]],
+  light: [[255, 211, 105], [224, 45, 54], [72, 157, 73]],
+  rim: [[255, 211, 105], [220, 45, 54], [66, 144, 68]],
+  tip: [[255, 219, 122], [255, 237, 177]],
+  dust: [[78, 155, 73], [255, 218, 120]],
+};
+function traditionalTreeColor(role, variation) {
+  const colors = TRADITIONAL_TREE_COLORS[role];
+  if (role === 'ribbon') return colors[0];
+  if (role === 'light') return colors[variation < 0.56 ? 0 : variation < 0.84 ? 1 : 2];
+  if (role === 'rim') return colors[variation < 0.52 ? 0 : variation < 0.78 ? 1 : 2];
+  if (role === 'tip') return colors[variation < 0.78 ? 0 : 1];
+  if (role === 'dust') return colors[variation < 0.62 ? 0 : 1];
+  if (role === 'core') return colors[variation < 0.36 ? 0 : variation < 0.72 ? 1 : 2];
+  return colors[variation < 0.34 ? 0 : variation < 0.70 ? 1 : 2];
+}
 const LIGHT_COLORS = [
   [255, 230, 150], [255, 160, 160], [160, 255, 200], [180, 160, 255], [255, 255, 255],
 ];
@@ -362,7 +482,7 @@ function makeGlow(rgb, alpha) {
   g.fillRect(0, 0, S, S);
   return c;
 }
-let glowBlue = null, glowViolet = null;
+let glowBlue = null, glowViolet = null, glowForest = null, glowAmber = null;
 let bgStars = [];
 let bokeh = [];
 let shootingStar = null;
@@ -384,31 +504,48 @@ function resize() {
   bgGrad.addColorStop(0.35, '#06122A');
   bgGrad.addColorStop(0.68, '#030B1D');
   bgGrad.addColorStop(1.00, '#020617');
+  bgGradTraditional = ctx.createRadialGradient(cx, cy * 0.9, 0, cx, cy * 0.9, Math.max(W, H) * 0.85);
+  bgGradTraditional.addColorStop(0.00, '#102616');
+  bgGradTraditional.addColorStop(0.35, '#0A1B0F');
+  bgGradTraditional.addColorStop(0.68, '#040E09');
+  bgGradTraditional.addColorStop(1.00, '#020617');
   glowBlue   = makeGlow('35, 65, 140', 0.42);
   glowViolet = makeGlow('75, 45, 135', 0.28);
+  glowForest = makeGlow('34, 105, 46', 0.42);
+  glowAmber  = makeGlow('156, 98, 24', 0.22);
   bgStars = [];
   const starCount = Math.floor((W * H) / 4000);
   for (let i = 0; i < starCount; i++) {
     const hx = Math.random() * W, hy = Math.random() * H;
+    const r = Math.random() * 1.4 + 0.3;
+    const alpha = Math.random() * 0.7 + 0.3;
+    const speed = Math.random() * 2 + 0.5;
+    const phase = Math.random() * Math.PI * 2;
+    const color = Math.random() < 0.25 ? [187, 213, 255] : [255, 255, 255];
+    const isCross = Math.random() < 0.08;
     bgStars.push({
-      x: hx, y: hy,
-      r: Math.random() * 1.4 + 0.3,
-      alpha: Math.random() * 0.7 + 0.3,
-      speed: Math.random() * 2 + 0.5,
-      phase: Math.random() * Math.PI * 2,
-      color: Math.random() < 0.25 ? '#BBD5FF' : '#FFFFFF',
-      isCross: Math.random() < 0.08
+      x: hx, y: hy, r, alpha, speed, phase,
+      color,
+      traditionalColor: color[0] === 187 ? [255, 229, 160] : [255, 247, 220],
+      isCross
     });
   }
   bokeh = [];
   const bokehCols = ['150,200,255','255,225,175','200,175,255','160,240,220'];
   const bokehSprites = bokehCols.map(c => makeGlow(c, 0.5));
+  const bokehTraditionalCols = ['255,211,105','218,42,52','47,150,70','255,226,148'];
+  const bokehTraditionalSprites = bokehTraditionalCols.map(c => makeGlow(c, 0.5));
   for (let i = 0; i < 10; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const r = 36 + Math.random() * 90;
+    const colorIndex = (Math.random() * bokehSprites.length) | 0;
     bokeh.push({
-      x: Math.random() * W,
-      y: Math.random() * H,
-      r: (36 + Math.random() * 90),
-      sprite: bokehSprites[(Math.random() * bokehSprites.length) | 0],
+      x,
+      y,
+      r,
+      sprite: bokehSprites[colorIndex],
+      traditionalSprite: bokehTraditionalSprites[colorIndex],
       a: 0.035 + Math.random() * 0.055,
       ph: Math.random() * Math.PI * 2
     });
@@ -463,9 +600,11 @@ function initParticles() {
     } else {
       color = q < 0.45 ? PAL.peri : q < 0.85 ? PAL.ice : PAL.white;
     }
+    const traditionalColor = traditionalTreeColor(role, q);
     particles.push({
       role,
       sprite: isHeart ? getHeartSprite(color) : getSprite(color),
+      traditionalSprite: isHeart ? getHeartSprite(traditionalColor) : getSprite(traditionalColor),
       isHeart,
       x: 0, y: 0, z: 0,
       sx: 0, sy: 0, sz: 0,
@@ -646,6 +785,8 @@ function initGiftParticles() {
     cream: [226, 207, 166], lilac: [188, 185, 231],
     blue : [176, 216, 250]
   };
+  const traditionalBoxColors = [[24, 105, 47], [166, 27, 42], [31, 116, 51], [188, 34, 45]];
+  const traditionalRibbonColor = [255, 211, 105];
   const hues = ['mint', 'lilac', 'blue', 'cream'];
 
   for (let gi = 0; gi < 4; gi++) {
@@ -707,6 +848,7 @@ function initGiftParticles() {
 
     for (const p of pts) {
       p.sprite = getGiftSprite(p.color);
+      p.traditionalSprite = getGiftSprite(p.color === cRibbon ? traditionalRibbonColor : traditionalBoxColors[gi]);
       p.dx = (Math.random() - 0.5) * 120; // 随机初始散落位置
       p.dy = (Math.random() - 0.5) * 120;
       p.phase = Math.random() * Math.PI * 2;
@@ -941,6 +1083,11 @@ function resolvePhase(t) {
 let phase = '';
 let phaseProg = 0;
 let rotY  = 0;
+let treeDragPointerId = null;
+let treeDragLastX = 0;
+let treeDragLastTime = 0;
+let treeAngularVelocity = 0;
+const TREE_ROTATION_SENSITIVITY = 0.0065;
 let starAlpha = 0;
 let blessingTriggered = false;
 let lastBlessTry = -99;
@@ -961,7 +1108,8 @@ function launchPreludeFireworks() {
 function enterPhase(name) {
   try {
     if (name === 'INTRO') {
-      rotY = 0; starAlpha = 0; blessingTriggered = false;
+      rotY = 0; treeAngularVelocity = 0; starAlpha = 0; blessingTriggered = false;
+      treeDragPointerId = null;
       clearBlessing();
       fwParts.length = 0; rockets.length = 0; fwTimer = 0.2;
       garlandAlpha = 0; garlandGrow = 0; giftAlpha = 0;
@@ -1115,7 +1263,7 @@ function updateParticles(dt, prog) {
       }
       case 'TREE_FORM': {
         const normalizedY = clamp01((p.ty - TREE_TOP_Y) / TREE_H);
-        const progress = easeInOutCubic(prog);
+        const progress = easeInOutQuint(prog);
         const delay = normalizedY * TREE_FORMATION_SPAN;
         const local = clamp01((progress - delay) / TREE_FORMATION_WINDOW);
         const e = easeInOutQuint(local);
@@ -1153,7 +1301,7 @@ function updateParticles(dt, prog) {
         break;
       }
       case 'REPLAY_TREE': {
-        const e = easeInOutCubic(prog);
+        const e = easeInOutQuint(prog);
         const a = Math.sin(Math.PI * e) * Math.PI * 2 * 1.15;
         const ca = Math.cos(a), sa = Math.sin(a);
         const x = lerp(p.sx, p.tx, e);
@@ -1184,6 +1332,16 @@ function projectPoint(x, y, z, rot) {
     scale,
     depth: rz2
   };
+}
+function treeHitAt(mx, my) {
+  const top = projectPoint(0, TREE_TOP_Y, 0, rotY);
+  const base = projectPoint(0, TREE_TOP_Y + TREE_H, 0, rotY);
+  const center = projectPoint(0, TREE_TOP_Y + TREE_H * 0.5, 0, rotY);
+  const height = base.sy - top.sy;
+  const progress = (my - top.sy) / height;
+  if (progress < -0.06 || progress > 1.06) return false;
+  const radius = (TREE_R * clamp01(progress) * 1.12 + 20) * center.scale * unit;
+  return Math.abs(mx - center.sx) <= radius;
 }
 /* ============================================================
    足球拖尾
@@ -1465,7 +1623,7 @@ function buildGarlands() {
       const dAvg = dSum / list.length;
       const front = clamp01((200 - dAvg) / 380);
       (R.side > 0 ? garBack : garFront).push({
-        seg, minY, maxY, col, k: 0.30 + 0.70 * front, a: g.alpha,
+        seg, minY, maxY, col, gi, k: 0.30 + 0.70 * front, a: g.alpha,
       });
     }
     if (grow < 0.999) {
@@ -1498,6 +1656,7 @@ let blessingWriteT = 0;
 let blessingHoldT = 0;
 let blessShock = null;
 let shockGlow = null, sweepGlow = null;
+let shockGlowTraditional = null, sweepGlowTraditional = null;
 let textHalfW = 1;
 let textMidY = -300;
 function measureWordWidths(g, words) {
@@ -1618,6 +1777,7 @@ function burstBlessing(r) {
   explode(sx - W * 0.105, sy - H * 0.030, [255, 240, 205], 0.70, 'ring');
   explode(sx + W * 0.110, sy + H * 0.022, [228, 212, 255], 0.70, 'ring');
   const cols = [[255, 255, 255], [232, 246, 255], [205, 231, 250]];
+  const traditionalTextColors = [[255, 218, 112], [255, 239, 184], [237, 184, 70]];
   const all = [];
   for (const w of textWords) for (const pt of w.pts) all.push(pt);
   all.sort((a, b) => a.x - b.x);
@@ -1634,14 +1794,19 @@ function burstBlessing(r) {
     const bulge = 34 + dist * 0.52;
     const mx = r.x + ux * bulge + (Math.random() - 0.5) * 14;
     const my = r.y + uy * bulge - 8 + (Math.random() - 0.5) * 14;
+    const dur = 0.34 + Math.random() * 0.22;
+    const size = 0.92 + Math.random() * 0.55;
+    const colorIndex = (Math.random() * cols.length) | 0;
+    const ph = Math.random() * Math.PI * 2;
     blessingParts.push({
       sx: sx0, sy: sy0, mx, my, tx: pt.x, ty: pt.y,
       x: sx0, y: sy0, vx: 0, vy: 0, t: 0,
       delay: (i / Math.max(1, nAll - 1)) * BLESS_WRITE_SPAN,
-      dur: 0.34 + Math.random() * 0.22,
-      size: 0.92 + Math.random() * 0.55,
-      sprite: getSprite(cols[(Math.random() * cols.length) | 0]),
-      ph: Math.random() * Math.PI * 2,
+      dur,
+      size,
+      sprite: getSprite(cols[colorIndex]),
+      traditionalSprite: getSprite(traditionalTextColors[colorIndex]),
+      ph,
       glow: (i % 8 === 0) ? 1 : 0,
     });
   }
@@ -1725,20 +1890,20 @@ function drawAmbient() {
   const breath = 0.82 + 0.18 * Math.sin(time * 0.75);
   ctx.globalCompositeOperation = 'lighter';
   const s1 = Math.min(W, H) * 1.45;
-  ctx.globalAlpha = 0.55 * breath;
-  ctx.drawImage(glowBlue, cx - s1 / 2, cy + unit * 70 - s1 / 2, s1, s1);
+  drawThemeImage(glowBlue, glowForest, cx - s1 / 2, cy + unit * 70 - s1 / 2, s1, s1,
+                 0.55 * breath);
   const s2 = Math.min(W, H) * 1.10;
-  ctx.globalAlpha = 0.42 * breath;
-  ctx.drawImage(glowViolet, cx - s2 / 2, cy - unit * 50 - s2 / 2, s2, s2);
+  drawThemeImage(glowViolet, glowAmber, cx - s2 / 2, cy - unit * 50 - s2 / 2, s2, s2,
+                 0.42 * breath);
   ctx.globalAlpha = 1;
 }
 function drawBokeh() {
   ctx.globalCompositeOperation = 'lighter';
   for (const b of bokeh) {
     const y = b.y + Math.sin(time * 0.25 + b.ph) * 12;
-    ctx.globalAlpha = b.a * (0.8 + 0.2 * Math.sin(time * 0.4 + b.ph));
     const s = b.r * 2;
-    ctx.drawImage(b.sprite, b.x - b.r, y - b.r, s, s);
+    drawThemeImage(b.sprite, b.traditionalSprite, b.x - b.r, y - b.r, s, s,
+                   b.a * (0.8 + 0.2 * Math.sin(time * 0.4 + b.ph)));
   }
   ctx.globalAlpha = 1;
 }
@@ -1748,9 +1913,10 @@ function drawBgStars() {
     const tw = 0.4 + 0.6 * Math.sin(driftT * s.speed + s.phase);
     const al = Math.min(1, s.alpha * tw);
     const rr = s.r;
+    const color = rgbCss(mixThemeColor(s.color, s.traditionalColor));
     ctx.globalAlpha = al;
     if (s.isCross && tw > 0.66) {
-      ctx.strokeStyle = s.color;
+      ctx.strokeStyle = color;
       ctx.lineWidth = 0.6;
       ctx.beginPath();
       ctx.moveTo(s.x - rr * 3, s.y);
@@ -1759,7 +1925,7 @@ function drawBgStars() {
       ctx.lineTo(s.x, s.y + rr * 3);
       ctx.stroke();
     }
-    ctx.fillStyle = s.color;
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(s.x, s.y, rr, 0, Math.PI * 2);
     ctx.fill();
@@ -1811,13 +1977,13 @@ function drawShootingStar() {
   ctx.beginPath();
   ctx.moveTo(tailX, tailY);
   ctx.lineTo(x, y);
-  ctx.strokeStyle = 'rgba(133, 198, 255, 0.22)';
+  ctx.strokeStyle = rgbaCss(mixThemeColor([133, 198, 255], [255, 202, 76]), 0.22);
   ctx.lineWidth = Math.max(2, 4 * unit);
   ctx.stroke();
 
   const trail = ctx.createLinearGradient(tailX, tailY, x, y);
   trail.addColorStop(0, 'rgba(156, 211, 255, 0)');
-  trail.addColorStop(0.68, 'rgba(184, 225, 255, 0.42)');
+  trail.addColorStop(0.68, rgbaCss(mixThemeColor([184, 225, 255], [255, 228, 149]), 0.42));
   trail.addColorStop(1, 'rgba(255, 255, 255, 0.92)');
   ctx.strokeStyle = trail;
   ctx.lineWidth = Math.max(0.9, 1.35 * unit);
@@ -1825,8 +1991,8 @@ function drawShootingStar() {
 
   const halo = ctx.createRadialGradient(x, y, 0, x, y, glowRadius);
   halo.addColorStop(0, 'rgba(255, 255, 255, 0.82)');
-  halo.addColorStop(0.24, 'rgba(192, 229, 255, 0.42)');
-  halo.addColorStop(1, 'rgba(125, 190, 255, 0)');
+  halo.addColorStop(0.24, rgbaCss(mixThemeColor([192, 229, 255], [255, 223, 125]), 0.42));
+  halo.addColorStop(1, rgbaCss(mixThemeColor([125, 190, 255], [207, 151, 40]), 0));
   ctx.fillStyle = halo;
   ctx.fillRect(x - glowRadius, y - glowRadius, glowRadius * 2, glowRadius * 2);
   ctx.restore();
@@ -1834,6 +2000,7 @@ function drawShootingStar() {
 function drawFireworks() {
   for (const r of rockets) {
     if (r.t < 0) continue;
+    const color = rgbCss(mixThemeColor(r.color, traditionalFireworkColor(r.color)));
     ctx.globalAlpha = 0.95;
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
@@ -1844,22 +2011,24 @@ function drawFireworks() {
     ctx.moveTo(r.x, r.y);
     ctx.lineTo(r.x - (r.x - r.px) * 3.5, r.y + 26);
     ctx.lineWidth = 1.6;
-    ctx.strokeStyle = `rgb(${r.color[0]},${r.color[1]},${r.color[2]})`;
+    ctx.strokeStyle = color;
     ctx.stroke();
   }
   for (const s of fwParts) {
     const k = s.life / s.maxLife;
     const a = k * k * 0.95;
     if (a < 0.02) continue;
+    const sourceColor = [s.r, s.g, s.b];
+    const color = rgbCss(mixThemeColor(sourceColor, traditionalFireworkColor(sourceColor)));
     ctx.globalAlpha = a * 0.62;
-    ctx.strokeStyle = `rgb(${s.r},${s.g},${s.b})`;
+    ctx.strokeStyle = color;
     ctx.lineWidth = s.size * 1.05;
     ctx.beginPath();
     ctx.moveTo(s.px, s.py);
     ctx.lineTo(s.x, s.y);
     ctx.stroke();
     ctx.globalAlpha = a;
-    ctx.fillStyle = `rgb(${s.r},${s.g},${s.b})`;
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(s.x, s.y, s.size * 0.8, 0, Math.PI * 2);
     ctx.fill();
@@ -1884,6 +2053,8 @@ function drawParticles() {
   const isBallPhase = phase === 'SOCCER_FORM' || phase === 'SOCCER_FLIGHT' ||
                       phase === 'SOCCER_IMPACT' || phase === 'SOCCER_BURST';
   const mix = isBallPhase ? soccerMix : 0;
+  const isTreePhase = phase === 'TREE_FORM' || phase === 'TREE_HOLD' ||
+                      phase === 'REPLAY_TREE' || phase === 'REPLAY_SHOW';
 
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < particles.length; i++) {
@@ -1920,8 +2091,7 @@ function drawParticles() {
     if (phase === 'SOCCER_IMPACT') {
       a *= 1 - 0.34 * clamp01((phaseProg - 0.50) / 0.50);
     }
-    if (phase === 'TREE_FORM' || phase === 'TREE_HOLD' ||
-        phase === 'REPLAY_TREE' || phase === 'REPLAY_SHOW') {
+    if (isTreePhase) {
       const density = p.role === 'foliage' || p.role === 'core' ? TREE_POINT_DENSITY : 1;
       sz *= TREE_POINT_SCALE * density * (phase === 'TREE_FORM' ? (p.growthScale || 1) : 1);
     }
@@ -1935,8 +2105,13 @@ function drawParticles() {
 
     const baseW = p.soccerDark ? (1 - mix) * (1 - mix) : (1 - mix);
     if (baseW > 0.002) {
-      ctx.globalAlpha = Math.min(1, a * baseW);
-      ctx.drawImage(p.sprite, sx - sz, sy - sz, sz * 2, sz * 2);
+      if (isTreePhase && themeMix > 0) {
+        drawThemeImage(p.sprite, p.traditionalSprite, sx - sz, sy - sz, sz * 2, sz * 2,
+                       Math.min(1, a * baseW));
+      } else {
+        ctx.globalAlpha = Math.min(1, a * baseW);
+        ctx.drawImage(p.sprite, sx - sz, sy - sz, sz * 2, sz * 2);
+      }
     }
     if (!p.soccerDark && mix > 0.002) {
       ctx.globalAlpha = Math.min(1, a * mix);
@@ -1972,7 +2147,7 @@ function drawParticles() {
 
 // 绘制姜饼人（从下往上生长）
 function getTreeFormationProgress() {
-  if (phase === 'TREE_FORM') return easeInOutCubic(phaseProg);
+  if (phase === 'TREE_FORM') return easeInOutQuint(phaseProg);
   return phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW' ? 1 : 0;
 }
 
@@ -2069,10 +2244,10 @@ function drawTopStar() {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const grd = ctx.createRadialGradient(sx, sy, 0, sx, sy, haloR);
-  grd.addColorStop(0,    `rgba(248, 253, 255, ${0.34 * starAlpha})`);
-  grd.addColorStop(0.28, `rgba(198, 231, 255, ${0.18 * starAlpha})`);
-  grd.addColorStop(0.62, `rgba(137, 199, 250, ${0.12 * starAlpha})`);
-  grd.addColorStop(1,    'rgba(80, 150, 220, 0)');
+  grd.addColorStop(0, rgbaCss(mixThemeColor([248, 253, 255], [255, 246, 213]), 0.34 * starAlpha));
+  grd.addColorStop(0.28, rgbaCss(mixThemeColor([198, 231, 255], [255, 220, 126]), 0.18 * starAlpha));
+  grd.addColorStop(0.62, rgbaCss(mixThemeColor([137, 199, 250], [216, 153, 43]), 0.12 * starAlpha));
+  grd.addColorStop(1, rgbaCss(mixThemeColor([80, 150, 220], [59, 127, 48]), 0));
   ctx.globalAlpha = 1;
   ctx.fillStyle = grd;
   ctx.fillRect(sx - haloR, sy - haloR, haloR * 2, haloR * 2);
@@ -2105,22 +2280,22 @@ function drawTopStar() {
     }
   };
   const face = ctx.createLinearGradient(sx - outerR, sy - outerR, sx + outerR, sy + outerR);
-  face.addColorStop(0, '#FFFFFF');
-  face.addColorStop(0.42, '#DCEFFF');
-  face.addColorStop(0.72, '#F8FCFF');
-  face.addColorStop(1, '#B9E2FF');
+  face.addColorStop(0, rgbCss(mixThemeColor([255, 255, 255], [255, 249, 225])));
+  face.addColorStop(0.42, rgbCss(mixThemeColor([220, 239, 255], [255, 225, 133])));
+  face.addColorStop(0.72, rgbCss(mixThemeColor([248, 252, 255], [255, 244, 202])));
+  face.addColorStop(1, rgbCss(mixThemeColor([185, 226, 255], [219, 164, 54])));
   const inset = ctx.createLinearGradient(sx - outerR * 0.4, sy - outerR * 0.4,
                                          sx + outerR * 0.4, sy + outerR * 0.4);
-  inset.addColorStop(0, '#FFFFFF');
-  inset.addColorStop(0.55, '#EAF7FF');
-  inset.addColorStop(1, '#C8E8FF');
+  inset.addColorStop(0, rgbCss(mixThemeColor([255, 255, 255], [255, 252, 236])));
+  inset.addColorStop(0.55, rgbCss(mixThemeColor([234, 247, 255], [255, 232, 155])));
+  inset.addColorStop(1, rgbCss(mixThemeColor([200, 232, 255], [231, 179, 61])));
 
-  drawStarShape(1.1, 0.52, '#73B7E5', null, 1.0 * unit);
-  drawStarShape(1.0, 0.98, face, 'rgba(218, 242, 255, 0.92)');
-  drawStarShape(0.56, 0.92, inset, 'rgba(255, 255, 255, 0.72)');
+  drawStarShape(1.1, 0.52, rgbCss(mixThemeColor([115, 183, 229], [200, 137, 32])), null, 1.0 * unit);
+  drawStarShape(1.0, 0.98, face, rgbaCss(mixThemeColor([218, 242, 255], [255, 227, 151]), 0.92));
+  drawStarShape(0.56, 0.92, inset, rgbaCss(mixThemeColor([255, 255, 255], [255, 246, 213]), 0.72));
 
   ctx.globalAlpha = starAlpha * 0.16;
-  ctx.strokeStyle = '#FFFFFF';
+  ctx.strokeStyle = rgbCss(mixThemeColor([255, 255, 255], [255, 244, 205]));
   ctx.lineWidth = Math.max(0.5, 0.6 * unit * tip.scale);
   ctx.beginPath();
   for (let i = 0; i < 5; i++) {
@@ -2133,16 +2308,16 @@ function drawTopStar() {
 
   const coreR = outerR * 0.13;
   const core = ctx.createRadialGradient(sx, sy, 0, sx, sy, outerR * 0.34);
-  core.addColorStop(0, `rgba(255, 255, 255, ${0.72 * starAlpha})`);
-  core.addColorStop(0.45, `rgba(174, 221, 255, ${0.28 * starAlpha})`);
-  core.addColorStop(1, 'rgba(174, 221, 255, 0)');
+  core.addColorStop(0, rgbaCss(mixThemeColor([255, 255, 255], [255, 250, 225]), 0.72 * starAlpha));
+  core.addColorStop(0.45, rgbaCss(mixThemeColor([174, 221, 255], [255, 218, 120]), 0.28 * starAlpha));
+  core.addColorStop(1, rgbaCss(mixThemeColor([174, 221, 255], [255, 218, 120]), 0));
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = 1;
   ctx.fillStyle = core;
   ctx.fillRect(sx - outerR * 0.34, sy - outerR * 0.34, outerR * 0.68, outerR * 0.68);
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = starAlpha * 0.9;
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = rgbCss(mixThemeColor([255, 255, 255], [255, 249, 222]));
   ctx.beginPath();
   ctx.moveTo(sx, sy - coreR);
   ctx.lineTo(sx + coreR * 0.72, sy);
@@ -2154,7 +2329,7 @@ function drawTopStar() {
   const drawGlint = (x, y, radius, alpha) => {
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = starAlpha * alpha;
-    ctx.fillStyle = '#FFFDF5';
+    ctx.fillStyle = rgbCss(mixThemeColor([255, 253, 245], [255, 238, 190]));
     ctx.beginPath();
     ctx.moveTo(x, y - radius * 2);
     ctx.lineTo(x + radius * 0.38, y - radius * 0.38);
@@ -2195,13 +2370,14 @@ function drawBlessing() {
   }
   if (blessShock) {
     if (!shockGlow) shockGlow = makeGlow('190, 232, 255', 0.5);
+    if (!shockGlowTraditional) shockGlowTraditional = makeGlow('255, 210, 94', 0.5);
     const k = clamp01(blessShock.t / 0.85);
     const fade = (1 - k) * (1 - k);
     const rad = (70 + easeOutCubic(k) * 360) * unit;
-    ctx.globalAlpha = fade * 0.55 * blessingAlpha;
-    ctx.drawImage(shockGlow, blessShock.x - rad, blessShock.y - rad, rad * 2, rad * 2);
+    drawThemeImage(shockGlow, shockGlowTraditional, blessShock.x - rad, blessShock.y - rad,
+                   rad * 2, rad * 2, fade * 0.55 * blessingAlpha);
     ctx.globalAlpha = fade * 0.16 * blessingAlpha;
-    ctx.strokeStyle = 'rgba(205, 238, 255, 1)';
+    ctx.strokeStyle = rgbCss(mixThemeColor([205, 238, 255], [255, 220, 130]));
     ctx.lineWidth = 1.1 * unit;
     ctx.beginPath();
     ctx.arc(blessShock.x, blessShock.y, rad * 0.72, 0, Math.PI * 2);
@@ -2211,8 +2387,8 @@ function drawBlessing() {
       const rr = (58 * (1 - fk) + 14) * unit;
       const grd = ctx.createRadialGradient(blessShock.x, blessShock.y, 0, blessShock.x, blessShock.y, rr);
       grd.addColorStop(0, `rgba(255,255,255,${0.9 * (1 - fk)})`);
-      grd.addColorStop(0.4, `rgba(210,240,255,${0.4 * (1 - fk)})`);
-      grd.addColorStop(1, 'rgba(140,200,255,0)');
+      grd.addColorStop(0.4, rgbaCss(mixThemeColor([210, 240, 255], [255, 225, 139]), 0.4 * (1 - fk)));
+      grd.addColorStop(1, rgbaCss(mixThemeColor([140, 200, 255], [222, 164, 47]), 0));
       ctx.globalAlpha = 1;
       ctx.fillStyle = grd;
       ctx.fillRect(blessShock.x - rr, blessShock.y - rr, rr * 2, rr * 2);
@@ -2220,11 +2396,12 @@ function drawBlessing() {
   }
   if (blessingState === 'write') {
     if (!sweepGlow) sweepGlow = makeGlow('196, 234, 255', 0.5);
+    if (!sweepGlowTraditional) sweepGlowTraditional = makeGlow('255, 214, 110', 0.5);
     const p = clamp01(blessingWriteT / BLESS_TOTAL_WRITE);
     const gx = cx + (-textHalfW - 40 + p * (textHalfW * 2 + 80)) * unit;
     const bw = 118 * unit, bh = 210 * unit;
-    ctx.globalAlpha = blessingAlpha * Math.sin(Math.PI * p) * 0.38;
-    ctx.drawImage(sweepGlow, gx - bw / 2, cy + textMidY * unit - bh / 2, bw, bh);
+    drawThemeImage(sweepGlow, sweepGlowTraditional, gx - bw / 2, cy + textMidY * unit - bh / 2,
+                   bw, bh, blessingAlpha * Math.sin(Math.PI * p) * 0.38);
   }
   const sweepActive = blessingState === 'hold' && blessingHoldT < 1.5;
   const sweepX = sweepActive ? -textHalfW + (blessingHoldT / 1.5) * textHalfW * 2.1 : -1e9;
@@ -2242,8 +2419,8 @@ function drawBlessing() {
     }
     if (a < 0.02) continue;
     const sz = p.size * 2.15 * unit;
-    ctx.globalAlpha = Math.min(1, a);
-    ctx.drawImage(p.sprite, sx - sz, sy - sz, sz * 2, sz * 2);
+    drawThemeImage(p.sprite, p.traditionalSprite, sx - sz, sy - sz, sz * 2, sz * 2,
+                   Math.min(1, a));
   }
   ctx.globalAlpha = 1;
 }
@@ -2265,10 +2442,10 @@ function drawTreeBody() {
   }
   const topY = apex.sy, botY = base[0].sy;
   const grd = ctx.createLinearGradient(0, topY, 0, botY + 20 * unit);
-  grd.addColorStop(0.00, 'rgba(120, 185, 225, 0.19)');
-  grd.addColorStop(0.35, 'rgba(70, 140, 190, 0.21)');
-  grd.addColorStop(0.72, 'rgba(40, 95, 145, 0.22)');
-  grd.addColorStop(1.00, 'rgba(24, 62, 104, 0.13)');
+  grd.addColorStop(0.00, rgbaCss(mixThemeColor([120, 185, 225], [24, 91, 40]), 0.19));
+  grd.addColorStop(0.35, rgbaCss(mixThemeColor([70, 140, 190], [20, 72, 32]), 0.21));
+  grd.addColorStop(0.72, rgbaCss(mixThemeColor([40, 95, 145], [15, 54, 25]), 0.22));
+  grd.addColorStop(1.00, rgbaCss(mixThemeColor([24, 62, 104], [9, 34, 16]), 0.13));
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = a;
   ctx.fillStyle = grd;
@@ -2292,9 +2469,9 @@ function drawTreeBody() {
       ));
     }
     const g3 = ctx.createLinearGradient(0, tp.sy, 0, ring[0].sy);
-    g3.addColorStop(0.00, 'rgba(150, 200, 240, 0.15)');
-    g3.addColorStop(0.62, 'rgba(45, 105, 160, 0.17)');
-    g3.addColorStop(1.00, 'rgba(18, 48, 88, 0.16)');
+    g3.addColorStop(0.00, rgbaCss(mixThemeColor([150, 200, 240], [37, 117, 55]), 0.15));
+    g3.addColorStop(0.62, rgbaCss(mixThemeColor([45, 105, 160], [18, 70, 30]), 0.17));
+    g3.addColorStop(1.00, rgbaCss(mixThemeColor([18, 48, 88], [7, 34, 15]), 0.16));
     ctx.globalAlpha = a * (si === 1 ? 0.85 : 0.62);
     ctx.fillStyle = g3;
     ctx.beginPath();
@@ -2308,9 +2485,9 @@ function drawTreeBody() {
   const footR = base[0].scale * TREE_R * 1.15 * unit;
   const footY = botY;
   const grd2 = ctx.createRadialGradient(cx, footY, 0, cx, footY, footR * 1.6);
-  grd2.addColorStop(0, `rgba(90, 150, 200, ${0.10 * a})`);
-  grd2.addColorStop(0.55, `rgba(50, 105, 155, ${0.05 * a})`);
-  grd2.addColorStop(1, 'rgba(20, 50, 90, 0)');
+  grd2.addColorStop(0, rgbaCss(mixThemeColor([90, 150, 200], [22, 84, 37]), 0.10 * a));
+  grd2.addColorStop(0.55, rgbaCss(mixThemeColor([50, 105, 155], [13, 55, 24]), 0.05 * a));
+  grd2.addColorStop(1, rgbaCss(mixThemeColor([20, 50, 90], [4, 20, 9]), 0));
   ctx.fillStyle = grd2;
   ctx.fillRect(cx - footR * 2, footY - footR * 1.2, footR * 4, footR * 2.4);
   ctx.globalAlpha = 1;
@@ -2377,15 +2554,18 @@ function drawTreeRings(list) {
   ctx.lineCap = 'round';
   for (const r of list) {
     const l = r.list;
-    const col = r.warm ? '255, 230, 176' : '186, 224, 252';
-    ctx.strokeStyle = `rgba(${col}, ${Math.min(0.35, r.a * 0.55)})`;
+    const col = r.warm
+      ? mixThemeColor([255, 230, 176], [255, 211, 105])
+      : mixThemeColor([186, 224, 252], [77, 156, 75]);
+    const color = col.join(',');
+    ctx.strokeStyle = `rgba(${color}, ${Math.min(0.35, r.a * 0.55)})`;
     ctx.lineWidth = r.w * 3.6;
     ctx.beginPath();
     for (let i = 0; i < l.length; i++) {
       if (i === 0) ctx.moveTo(l[i].x, l[i].y); else ctx.lineTo(l[i].x, l[i].y);
     }
     ctx.stroke();
-    ctx.strokeStyle = `rgba(${col}, ${Math.min(0.9, r.a * 2.6)})`;
+    ctx.strokeStyle = `rgba(${color}, ${Math.min(0.9, r.a * 2.6)})`;
     ctx.lineWidth = r.w * 0.9;
     ctx.beginPath();
     for (let i = 0; i < l.length; i++) {
@@ -2399,14 +2579,16 @@ function drawGarlands(list) {
   if (garlandAlpha < 0.015) return;
   ctx.globalCompositeOperation = 'lighter';
   ctx.lineCap = 'round';
+  const traditionalColors = [[218, 164, 48], [164, 27, 43], [207, 145, 35]];
   for (const r of list) {
     const seg = r.seg, n = seg.length;
     const a = garlandAlpha * r.a * r.k;
     if (a < 0.02 || n < 2) continue;
     const k = r.k;
-    const cr = Math.round(r.col[0] * (0.52 + 0.48 * k));
-    const cg2 = Math.round(r.col[1] * (0.52 + 0.48 * k));
-    const cb = Math.round(r.col[2] * (0.52 + 0.48 * k));
+    const color = themeMix === 0 ? r.col : mixThemeColor(r.col, traditionalColors[r.gi]);
+    const cr = Math.round(color[0] * (0.52 + 0.48 * k));
+    const cg2 = Math.round(color[1] * (0.52 + 0.48 * k));
+    const cb = Math.round(color[2] * (0.52 + 0.48 * k));
     const hr = Math.min(255, Math.round(cr * 1.16 + 30));
     const hg = Math.min(255, Math.round(cg2 * 1.16 + 30));
     const hb = Math.min(255, Math.round(cb * 1.16 + 30));
@@ -2461,17 +2643,20 @@ function drawGarlands(list) {
 function drawGarlandHeads() {
   if (!garHeads.length) return;
   ctx.globalCompositeOperation = 'lighter';
+  const traditionalColors = [[255, 211, 105], [255, 201, 88], [255, 224, 135]];
   for (const h of garHeads) {
     const tw = 0.55 + 0.45 * Math.sin(time * 7.0 + h.gi * 2.6);
     const r = (10 + 6 * tw) * unit;
+    const glowColor = mixThemeColor([255, 232, 178], traditionalColors[h.gi]);
+    const edgeColor = mixThemeColor([255, 214, 150], [231, 160, 43]);
     const grd = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, r);
-    grd.addColorStop(0, `rgba(255,252,236,${0.85 * tw})`);
-    grd.addColorStop(0.35, `rgba(255,232,178,${0.42 * tw})`);
-    grd.addColorStop(1, 'rgba(255,214,150,0)');
+    grd.addColorStop(0, rgbaCss([255, 252, 236], 0.85 * tw));
+    grd.addColorStop(0.35, rgbaCss(glowColor, 0.42 * tw));
+    grd.addColorStop(1, rgbaCss(edgeColor, 0));
     ctx.globalAlpha = 1;
     ctx.fillStyle = grd;
     ctx.fillRect(h.x - r, h.y - r, r * 2, r * 2);
-    ctx.fillStyle = `rgba(255,255,248,${0.9 * tw})`;
+    ctx.fillStyle = rgbaCss(mixThemeColor([255, 255, 248], [255, 246, 210]), 0.9 * tw);
     ctx.beginPath();
     ctx.arc(h.x, h.y, 1.8 * unit, 0, Math.PI * 2);
     ctx.fill();
@@ -2594,7 +2779,7 @@ function drawGifts() {
     const b = s.b;
     const pjBase = projectPoint(b.dx * 1.05, baseY + b.dy * 0.2, b.dy * 2.0 + 50, 0);
     const scale = pjBase.scale * unit * 1.35;
-    ctx.fillStyle = `rgba(4,10,24,${0.18 * formation})`;
+    ctx.fillStyle = rgbaCss(mixThemeColor([4, 10, 24], [4, 19, 8]), 0.18 * formation);
     ctx.beginPath();
     ctx.ellipse(b.sx, b.sy + 25 * scale, 35 * scale, 12 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -2647,8 +2832,7 @@ function drawGifts() {
       if (alpha < 0.02) continue;
       
       const sz = p.size * scale * 1.8;
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(p.sprite, px - sz, py - sz, sz * 2, sz * 2);
+      drawThemeImage(p.sprite, p.traditionalSprite, px - sz, py - sz, sz * 2, sz * 2, alpha);
     }
   }
   
@@ -2723,6 +2907,12 @@ function render() {
   if (bgGrad) {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
+    if (themeMix > 0) {
+      ctx.globalAlpha = themeMix;
+      ctx.fillStyle = bgGradTraditional;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+    }
   } else {
     ctx.fillStyle = '#020617';
     ctx.fillRect(0, 0, W, H);
@@ -2799,6 +2989,8 @@ function tick(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
   time += dt;
+  themeMix += (themeTarget - themeMix) * Math.min(1, dt * 4.8);
+  if (Math.abs(themeTarget - themeMix) < 0.001) themeMix = themeTarget;
   driftT += dt;
   starClickTimer = Math.max(0, starClickTimer - dt);
   if (starClickTimer === 0) starClickCount = 0;
@@ -2824,7 +3016,11 @@ function tick(now) {
   }
 
   if (phase === 'TREE_HOLD' || phase === 'REPLAY_SHOW') {
-    rotY += dt * 0.16;
+    if (treeDragPointerId === null) {
+      rotY += dt * (0.16 + treeAngularVelocity);
+      treeAngularVelocity *= Math.exp(-2.8 * dt);
+      if (Math.abs(treeAngularVelocity) < 0.008) treeAngularVelocity = 0;
+    }
   }
 
   if (phase === 'TREE_FORM') {
@@ -2880,9 +3076,21 @@ replayBtn.addEventListener('click', () => {
   lastT = performance.now();
 });
 
+themeToggleBtn.addEventListener('click', () => {
+  themeTarget = themeTarget < 0.5 ? 1 : 0;
+  const traditional = themeTarget === 1;
+  document.body.classList.toggle('traditional-theme', traditional);
+  themeToggleBtn.setAttribute('aria-pressed', String(traditional));
+  const label = traditional ? 'Switch to blue theme' : 'Switch to traditional Christmas theme';
+  themeToggleBtn.setAttribute('aria-label', label);
+  themeToggleBtn.title = traditional ? 'Switch to blue theme' : 'Switch colour theme';
+  themeToggleBtn.textContent = traditional ? '◑' : '◐';
+});
+
 // 礼物点击
 canvas.addEventListener('pointerdown', (e) => {
   if (paper.on) { paper.closing = true; return; }
+  if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
   const rect = canvas.getBoundingClientRect();
   const mx = (e.clientX - rect.left) * (W / rect.width);
   const my = (e.clientY - rect.top) * (H / rect.height);
@@ -2905,33 +3113,64 @@ canvas.addEventListener('pointerdown', (e) => {
     secretGreetingTimer = 3.2;
     return;
   }
-  if (giftAlpha < 0.3) return;
-  
-  for (const b of gifts) {
-    const dx = mx - b.sx, dy = my - b.sy;
-    if (Math.abs(dx) < b.rpx * 1.2 && Math.abs(dy) < b.rpx * 1.2) {
-      if (!b.gift) {
-        b.hover = true;
-        b.shakeT = 0.46;
-        giftHintWait = 1.6; 
-        giftHintEl.innerText = "Wait, this one is just a decoration!";
-        setTimeout(() => {
-           giftHintEl.innerText = "Click the gift boxes for a surprise ✨";
-        }, 1600);
-      } else {
-        b.targetOpen = b.targetOpen > 0.5 ? 0 : 1;
-        if (b.targetOpen > 0.5) {
-          paper.queue = 0.6;
+
+  if (giftAlpha >= 0.3) {
+    for (const b of gifts) {
+      const dx = mx - b.sx, dy = my - b.sy;
+      if (Math.abs(dx) < b.rpx * 1.2 && Math.abs(dy) < b.rpx * 1.2) {
+        if (!b.gift) {
+          b.hover = true;
           b.shakeT = 0.46;
-          giftHintWait = 9999; 
+          giftHintWait = 1.6;
+          giftHintEl.innerText = "Wait, this one is just a decoration!";
+          setTimeout(() => {
+             giftHintEl.innerText = "Click the gift boxes for a surprise ✨";
+          }, 1600);
+        } else {
+          b.targetOpen = b.targetOpen > 0.5 ? 0 : 1;
+          if (b.targetOpen > 0.5) {
+            paper.queue = 0.6;
+            b.shakeT = 0.46;
+            giftHintWait = 9999;
+          }
         }
+        return;
       }
-      break;
     }
   }
+
+  if ((phase !== 'TREE_HOLD' && phase !== 'REPLAY_SHOW') || !treeHitAt(mx, my)) return;
+  treeDragPointerId = e.pointerId;
+  treeDragLastX = e.clientX;
+  treeDragLastTime = e.timeStamp;
+  treeAngularVelocity = 0;
+  canvas.setPointerCapture(e.pointerId);
+  canvas.style.cursor = 'grabbing';
 });
 
-canvas.addEventListener('pointerup', () => {
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== treeDragPointerId) return;
+  const dx = e.clientX - treeDragLastX;
+  const elapsed = Math.max(0.012, (e.timeStamp - treeDragLastTime) / 1000);
+  rotY += dx * TREE_ROTATION_SENSITIVITY;
+  const measuredVelocity = Math.max(-3.2, Math.min(3.2, dx * TREE_ROTATION_SENSITIVITY / elapsed));
+  treeAngularVelocity = lerp(treeAngularVelocity, measuredVelocity, 0.42);
+  treeDragLastX = e.clientX;
+  treeDragLastTime = e.timeStamp;
+});
+
+function endTreeDrag(e) {
+  if (e.pointerId !== treeDragPointerId) return;
+  treeDragPointerId = null;
+  canvas.style.cursor = 'default';
+}
+
+canvas.addEventListener('pointerup', (e) => {
+  endTreeDrag(e);
+  for (const b of gifts) b.hover = false;
+});
+canvas.addEventListener('pointercancel', (e) => {
+  endTreeDrag(e);
   for (const b of gifts) b.hover = false;
 });
 
